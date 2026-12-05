@@ -1,0 +1,102 @@
+{
+  "name": "richsub",
+  "version": "0.1.0",
+  "description": "RichSub — Modern ASS/SSA Altyazı Editörü (Native libass & FFmpeg)",
+  "author": "AnimeRich / KaranlikPasa",
+  "license": "MIT",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "build:native": "mkdir -p native/bin && g++ -O2 -std=c++17 -Wall -Wextra native/richsub_assd.cpp $(pkg-config --cflags --libs libass) -o native/bin/richsub-assd",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:renderer": "vite build",
+    "build:app": "npm run build:electron && npm run build:renderer",
+    "build": "npm run build:native && npm run build:app",
+    "dist:linux": "npm run build && electron-builder --linux AppImage",
+    "dist:win": "npm run build:app && electron-builder --win nsis portable",
+    "dev:renderer": "vite --port 5179 --strictPort",
+    "start": "node scripts/start.mjs",
+    "dev": "node scripts/dev.mjs"
+  },
+  "build": {
+    "appId": "com.animerich.richsub",
+    "productName": "RichSub",
+    "directories": {
+      "buildResources": "build",
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "native/bin",
+        "to": "native",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "AudioVideo",
+      "icon": "build/icon.png",
+      "artifactName": "RichSub-${version}-linux-${arch}.${ext}"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "RichSub-Setup-${version}-win-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "RichSub-Portable-${version}-win-${arch}.${ext}"
+    }
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zustand": "^5.0.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/node": "^22.15.18",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.4",
+    "@vitejs/plugin-react": "^4.4.1",
+    "electron": "^36.2.1",
+    "electron-builder": "^26.0.12",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

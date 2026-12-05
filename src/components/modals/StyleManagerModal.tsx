@@ -1,0 +1,514 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, Palette, Plus, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { AssStyle, createDefaultStyle } from '../../core/assParser';
+import { RECOMMENDED_SUBTITLE_FONTS, RICHSUB_STYLE_PRESETS } from '../../core/presets';
+import { assColorToHex, hexToAssColor } from '../../core/timeUtils';
+import { useSubtitleStore } from '../../store/useSubtitleStore';
+
+interface StyleManagerModalProps {
+  onClose: () => void;
+}
+
+const ALIGN_GRID = [7, 8, 9, 4, 5, 6, 1, 2, 3];
+
+export const StyleManagerModal: React.FC<StyleManagerModalProps> = ({ onClose }) => {
+  const storeStyles = useSubtitleStore((s) => s.doc.styles);
+  const updateStyles = useSubtitleStore((s) => s.updateStyles);
+  const setToast = useSubtitleStore((s) => s.setToast);
+
+  const [styles, setStyles] = useState<AssStyle[]>(() => storeStyles.map((s) => ({ ...s })));
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [tab, setTab] = useState<'script' | 'gallery'>('script');
+  const [systemFonts, setSystemFonts] = useState<string[]>(RECOMMENDED_SUBTITLE_FONTS);
+
+  useEffect(() => {
+    window.richsub?.listSystemFonts?.().then((fonts) => {
+      if (fonts && fonts.length > 0) setSystemFonts(fonts);
+    }).catch(() => {});
+  }, []);
+
+  const current = styles[selectedIdx];
+
+  const orderedFonts = useMemo(() => {
+    const rec = RECOMMENDED_SUBTITLE_FONTS.filter((f) => systemFonts.includes(f) || f === 'Open Sans SemiBold');
+    const rest = systemFonts.filter((f) => !rec.includes(f));
+    return { rec, rest };
+  }, [systemFonts]);
+
+  const patchCurrent = (patch: Partial<AssStyle>) => {
+    setStyles((prev) => prev.map((s, i) => (i === selectedIdx ? { ...s, ...patch } : s)));
+  };
+
+  const handleAdd = () => {
+    const newStyle = createDefaultStyle(`Stil_${styles.length + 1}`);
+    setStyles((prev) => [...prev, newStyle]);
+    setSelectedIdx(styles.length);
+    setTab('script');
+  };
+
+  const handleDuplicate = () => {
+    if (!current) return;
+    const copy: AssStyle = { ...current, name: `${current.name}_Kopya` };
+    setStyles((prev) => [...prev, copy]);
+    setSelectedIdx(styles.length);
+  };
+
+  const handleDelete = () => {
+    if (styles.length <= 1) return;
+    const next = styles.filter((_, i) => i !== selectedIdx);
+    setStyles(next);
+    setSelectedIdx(Math.max(0, selectedIdx - 1));
+  };
+
+  const handleAddPreset = (presetStyle: AssStyle) => {
+    const existingIdx = styles.findIndex((s) => s.name.toLowerCase() === presetStyle.name.toLowerCase());
+    if (existingIdx !== -1) {
+      setStyles((prev) => prev.map((s, i) => (i === existingIdx ? { ...presetStyle } : s)));
+      setSelectedIdx(existingIdx);
+      setToast(`"${presetStyle.name}" stili güncellendi`);
+    } else {
+      setStyles((prev) => [...prev, { ...presetStyle }]);
+      setSelectedIdx(styles.length);
+      setToast(`"${presetStyle.name}" stili eklendi`);
+    }
+    setTab('script');
+  };
+
+  const handleApplyToDefault = (presetStyle: AssStyle) => {
+    const defIdx = styles.findIndex((s) => s.name.toLowerCase() === 'default');
+    const targetIdx = defIdx !== -1 ? defIdx : 0;
+    const targetName = styles[targetIdx]?.name || 'Default';
+    const nextStyle: AssStyle = { ...presetStyle, name: targetName };
+    setStyles((prev) => prev.map((s, i) => (i === targetIdx ? nextStyle : s)));
+    setSelectedIdx(targetIdx);
+    setTab('script');
+    setToast(`"${targetName}" stili "${presetStyle.name}" olarak ayarlandı`);
+  };
+
+  const handleAddAllCore = () => {
+    const toAdd = RICHSUB_STYLE_PRESETS.map((p) => p.style).filter(
+      (p) => !styles.some((s) => s.name.toLowerCase() === p.name.toLowerCase())
+    );
+    if (toAdd.length === 0) {
+      setToast('Tüm RichSub stilleri zaten dosyada mevcut.');
+      return;
+    }
+    setStyles((prev) => [...prev, ...toAdd.map((s) => ({ ...s }))]);
+    setToast(`${toAdd.length} yeni RichSub yazı stili eklendi!`);
+    setTab('script');
+  };
+
+  const handleSave = () => {
+    updateStyles(styles);
+    setToast('Stiller kaydedildi');
+    onClose();
+  };
+
+  const primary = current ? assColorToHex(current.primaryColour) : { hex: '#FFFFFF', alpha: 0 };
+  const outlineCol = current ? assColorToHex(current.outlineColour) : { hex: '#16121A', alpha: 0 };
+  const backCol = current ? assColorToHex(current.backColour) : { hex: '#000000', alpha: 120 };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="w-full max-w-4xl rounded-xl bg-[#150f22] border border-[#342652] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+        {/* Header */}
+        <div className="px-4 py-3 bg-[#1c142e] border-b border-[#2d2244] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <Palette className="w-4 h-4 text-[#a78bfa]" />
+              <h2 className="text-sm font-semibold text-white">Yazı Stilleri</h2>
+            </div>
+
+            <div className="flex items-center rounded-md bg-[#110c1c] border border-[#2b2140] p-0.5 text-xs">
+              <button
+                onClick={() => setTab('script')}
+                className={`px-3 py-1 rounded transition cursor-pointer ${
+                  tab === 'script' ? 'bg-[#8b5cf6] text-white font-medium' : 'text-[#9b8eb3] hover:text-white'
+                }`}
+              >
+                Dosyadaki Stiller ({styles.length})
+              </button>
+              <button
+                onClick={() => setTab('gallery')}
+                className={`px-3 py-1 rounded transition cursor-pointer inline-flex items-center gap-1.5 ${
+                  tab === 'gallery' ? 'bg-[#8b5cf6] text-white font-medium' : 'text-[#9b8eb3] hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3 h-3 text-[#f472b6]" />
+                RichSub Stil Galerisi ({RICHSUB_STYLE_PRESETS.length})
+              </button>
+            </div>
+          </div>
+
+          <button onClick={onClose} className="text-[#9b8eb3] hover:text-white cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {tab === 'gallery' ? (
+          /* Style Preset Gallery */
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2 bg-[#1c142e] border border-[#32244e] rounded-lg px-3.5 py-2.5 text-xs">
+              <div>
+                <div className="text-white font-medium">RichSub İmza Altyazı Stilleri</div>
+                <div className="text-[#9b8eb3] text-[11px]">
+                  İstediğin stili dosyaya ekleyebilir veya tek tıkla <strong>Default</strong> stiline uygulayabilirsin.
+                </div>
+              </div>
+              <button
+                onClick={handleAddAllCore}
+                className="px-3 py-1.5 rounded-md bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-medium shrink-0 cursor-pointer"
+              >
+                Hepsini Ekle
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {RICHSUB_STYLE_PRESETS.map((preset) => {
+                const pCol = assColorToHex(preset.style.primaryColour).hex;
+                const oCol = assColorToHex(preset.style.outlineColour).hex;
+                const isBox = preset.style.borderStyle === 3;
+                return (
+                  <div
+                    key={preset.id}
+                    className="rounded-lg bg-[#110c1b] border border-[#2b2140] hover:border-[#533d82] p-3 flex flex-col gap-2.5 transition"
+                  >
+                    {/* Live visual mini-preview */}
+                    <div className="h-14 rounded-md bg-gradient-to-br from-[#1f2937] via-[#111827] to-[#1e1b2e] flex items-center justify-center px-3 overflow-hidden border border-[#261d38]">
+                      <span
+                        style={{
+                          fontFamily: `"${preset.style.fontname}", sans-serif`,
+                          fontWeight: preset.style.bold ? 700 : 600,
+                          fontStyle: preset.style.italic ? 'italic' : 'normal',
+                          color: pCol,
+                          backgroundColor: isBox ? 'rgba(16, 11, 26, 0.72)' : 'transparent',
+                          padding: isBox ? '3px 10px' : '0',
+                          borderRadius: isBox ? '4px' : '0',
+                          textShadow: isBox
+                            ? 'none'
+                            : `-1.5px -1.5px 0 ${oCol}, 1.5px -1.5px 0 ${oCol}, -1.5px 1.5px 0 ${oCol}, 1.5px 1.5px 0 ${oCol}, 0 2px 4px rgba(0,0,0,0.85)`,
+                        }}
+                        className="text-[17px] tracking-wide truncate"
+                      >
+                        Yağmur dinene kadar bekleyelim.
+                      </span>
+                    </div>
+
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-semibold text-white">{preset.label}</span>
+                          {preset.badge && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#f472b6]/20 text-[#f472b6] text-[10px] font-medium">
+                              {preset.badge}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[#8d7fa8] mt-0.5">{preset.description}</div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <button
+                        onClick={() => handleAddPreset(preset.style)}
+                        className="flex-1 py-1.5 rounded-md bg-[#1f1733] hover:bg-[#2d214a] text-[#e9e0f8] border border-[#342652] text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5 text-[#a78bfa]" /> Stile Ekle
+                      </button>
+                      <button
+                        onClick={() => handleApplyToDefault(preset.style)}
+                        className="flex-1 py-1.5 rounded-md bg-[#8b5cf6]/20 hover:bg-[#8b5cf6] text-[#d8b4fe] hover:text-white border border-[#8b5cf6]/50 text-[11px] font-medium inline-flex items-center justify-center gap-1 transition cursor-pointer"
+                        title="Bu görünümü dosyanın Default stiline uygula"
+                      >
+                        <Star className="w-3 h-3" /> Default Yap
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          /* Script Styles Editor */
+          <div className="flex flex-1 min-h-0">
+            {/* Left Style List */}
+            <div className="w-56 bg-[#110c1b] border-r border-[#261d38] flex flex-col">
+              <div className="p-2 flex items-center gap-1 border-b border-[#261d38]">
+                <button
+                  onClick={handleAdd}
+                  className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded bg-[#1f1733] hover:bg-[#8b5cf6]/30 text-xs text-[#e9e0f8] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Yeni
+                </button>
+                <button
+                  onClick={handleDuplicate}
+                  title="Çoğalt"
+                  className="p-1.5 rounded bg-[#1f1733] hover:bg-[#2d2247] text-[#c7bce0] cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={handleDelete}
+                  disabled={styles.length <= 1}
+                  title="Sil"
+                  className="p-1.5 rounded bg-[#1f1733] hover:bg-rose-500/30 text-rose-300 disabled:opacity-30 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
+                {styles.map((s, idx) => (
+                  <button
+                    key={`${s.name}-${idx}`}
+                    onClick={() => setSelectedIdx(idx)}
+                    className={`w-full text-left px-2.5 py-2 rounded-md text-xs transition cursor-pointer ${
+                      idx === selectedIdx
+                        ? 'bg-[#8b5cf6]/30 text-white border border-[#8b5cf6]/60'
+                        : 'text-[#b5a7cf] hover:bg-[#1c142e]'
+                    }`}
+                  >
+                    <div className="font-medium truncate">{s.name}</div>
+                    <div className="text-[10px] text-[#7c6e98] truncate">
+                      {s.fontname} · {s.fontsize}pt
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Right Editor */}
+            {current && (
+              <div className="flex-1 p-4 overflow-y-auto space-y-4 text-xs">
+                {/* Live Style Preview */}
+                <div className="h-20 rounded-lg bg-gradient-to-br from-[#1f2937] via-[#121624] to-[#231936] border border-[#2f234a] flex items-center justify-center px-4 overflow-hidden">
+                  <span
+                    style={{
+                      fontFamily: `"${current.fontname}", sans-serif`,
+                      fontWeight: current.bold ? 700 : 600,
+                      fontStyle: current.italic ? 'italic' : 'normal',
+                      textDecoration: current.underline ? 'underline' : 'none',
+                      color: primary.hex,
+                      backgroundColor: current.borderStyle === 3 ? 'rgba(16,11,26,0.72)' : 'transparent',
+                      padding: current.borderStyle === 3 ? '4px 12px' : '0',
+                      borderRadius: current.borderStyle === 3 ? '4px' : '0',
+                      textShadow:
+                        current.borderStyle === 3
+                          ? 'none'
+                          : `-2px -2px 0 ${outlineCol.hex}, 2px -2px 0 ${outlineCol.hex}, -2px 2px 0 ${outlineCol.hex}, 2px 2px 0 ${outlineCol.hex}, 0 3px 6px rgba(0,0,0,0.85)`,
+                    }}
+                    className="text-xl tracking-wide text-center"
+                  >
+                    Yağmur dinene kadar burada bekleyelim, değil mi?
+                  </span>
+                </div>
+
+                {/* Name, Font Picker, Size */}
+                <div className="grid grid-cols-3 gap-3">
+                  <label className="space-y-1">
+                    <span className="text-[#9b8eb3]">Stil Adı</span>
+                    <input
+                      value={current.name}
+                      onChange={(e) => patchCurrent({ name: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-md bg-[#0e0a16] border border-[#2f234a] text-white outline-none focus:border-[#8b5cf6]"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#9b8eb3]">Yazı Tipi (Font)</span>
+                    <select
+                      value={current.fontname}
+                      onChange={(e) => patchCurrent({ fontname: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-md bg-[#0e0a16] border border-[#2f234a] text-white outline-none focus:border-[#8b5cf6] cursor-pointer"
+                    >
+                      {!systemFonts.includes(current.fontname) && !orderedFonts.rec.includes(current.fontname) && (
+                        <option value={current.fontname}>{current.fontname} (Mevcut)</option>
+                      )}
+                      <optgroup label="Önerilen Altyazı Fontları">
+                        {orderedFonts.rec.map((f) => (
+                          <option key={`rec-${f}`} value={f}>
+                            {f}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Sistem Fontları">
+                        {orderedFonts.rest.map((f) => (
+                          <option key={`sys-${f}`} value={f}>
+                            {f}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[#9b8eb3]">Boyut (1080p)</span>
+                    <input
+                      type="number"
+                      value={current.fontsize}
+                      onChange={(e) => patchCurrent({ fontsize: Number(e.target.value) || 24 })}
+                      className="w-full px-2.5 py-1.5 rounded-md bg-[#0e0a16] border border-[#2f234a] text-white font-mono-code outline-none focus:border-[#8b5cf6]"
+                    />
+                  </label>
+                </div>
+
+                {/* Quick flags + 1-click RichSub Default */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-4">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={current.bold} onChange={(e) => patchCurrent({ bold: e.target.checked })} className="accent-[#8b5cf6]" />
+                      <span>Kalın</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={current.italic} onChange={(e) => patchCurrent({ italic: e.target.checked })} className="accent-[#8b5cf6]" />
+                      <span>İtalik</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={current.underline} onChange={(e) => patchCurrent({ underline: e.target.checked })} className="accent-[#8b5cf6]" />
+                      <span>Altı Çizili</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={current.borderStyle === 3}
+                        onChange={(e) => patchCurrent({ borderStyle: e.target.checked ? 3 : 1 })}
+                        className="accent-[#8b5cf6]"
+                      />
+                      <span>Kutu Arka Plan</span>
+                    </label>
+                  </div>
+
+                  <button
+                    onClick={() => patchCurrent({ ...createDefaultStyle(current.name), name: current.name })}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#23173a] hover:bg-[#322154] text-[#d8b4fe] border border-[#8b5cf6]/40 text-[11px] cursor-pointer"
+                  >
+                    <Star className="w-3 h-3 text-[#f472b6]" /> RichSub Varsayılanını Uygula
+                  </button>
+                </div>
+
+                {/* Colors */}
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="p-2.5 rounded-lg bg-[#110c1b] border border-[#281e3d] space-y-1.5">
+                    <div className="text-[#9b8eb3] text-[11px]">Yazı Rengi</div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={primary.hex}
+                        onChange={(e) => patchCurrent({ primaryColour: hexToAssColor(e.target.value, primary.alpha) })}
+                        className="w-8 h-7 rounded bg-transparent border-0 cursor-pointer"
+                      />
+                      <span className="font-mono-code text-[11px] text-[#d7cce8]">{primary.hex}</span>
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-[#110c1b] border border-[#281e3d] space-y-1.5">
+                    <div className="text-[#9b8eb3] text-[11px]">Kontur Rengi</div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={outlineCol.hex}
+                        onChange={(e) => patchCurrent({ outlineColour: hexToAssColor(e.target.value, outlineCol.alpha) })}
+                        className="w-8 h-7 rounded bg-transparent border-0 cursor-pointer"
+                      />
+                      <span className="font-mono-code text-[11px] text-[#d7cce8]">{outlineCol.hex}</span>
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-[#110c1b] border border-[#281e3d] space-y-1.5">
+                    <div className="text-[#9b8eb3] text-[11px]">Gölge Rengi</div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={backCol.hex}
+                        onChange={(e) => patchCurrent({ backColour: hexToAssColor(e.target.value, backCol.alpha) })}
+                        className="w-8 h-7 rounded bg-transparent border-0 cursor-pointer"
+                      />
+                      <span className="font-mono-code text-[11px] text-[#d7cce8]">{backCol.hex}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Outline, Shadow, MarginV, Alignment */}
+                <div className="grid grid-cols-2 gap-4 items-start">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="space-y-1">
+                      <span className="text-[#9b8eb3]">Kontur</span>
+                      <input
+                        type="number"
+                        step={0.1}
+                        value={current.outline}
+                        onChange={(e) => patchCurrent({ outline: Number(e.target.value) || 0 })}
+                        className="w-full px-2 py-1.5 rounded bg-[#0e0a16] border border-[#2f234a] text-white font-mono-code outline-none"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#9b8eb3]">Gölge</span>
+                      <input
+                        type="number"
+                        step={0.1}
+                        value={current.shadow}
+                        onChange={(e) => patchCurrent({ shadow: Number(e.target.value) || 0 })}
+                        className="w-full px-2 py-1.5 rounded bg-[#0e0a16] border border-[#2f234a] text-white font-mono-code outline-none"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#9b8eb3]">Alt/Üst Boşluk</span>
+                      <input
+                        type="number"
+                        value={current.marginV}
+                        onChange={(e) => patchCurrent({ marginV: Number(e.target.value) || 0 })}
+                        className="w-full px-2 py-1.5 rounded bg-[#0e0a16] border border-[#2f234a] text-white font-mono-code outline-none"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[#9b8eb3]">Harf Aralığı</span>
+                      <input
+                        type="number"
+                        step={0.1}
+                        value={current.spacing}
+                        onChange={(e) => patchCurrent({ spacing: Number(e.target.value) || 0 })}
+                        className="w-full px-2 py-1.5 rounded bg-[#0e0a16] border border-[#2f234a] text-white font-mono-code outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[#9b8eb3]">Konum (\an1 – \an9)</div>
+                    <div className="grid grid-cols-3 gap-1.5 w-36">
+                      {ALIGN_GRID.map((an) => (
+                        <button
+                          key={an}
+                          onClick={() => patchCurrent({ alignment: an })}
+                          className={`h-8 rounded border font-mono-code text-xs cursor-pointer transition ${
+                            current.alignment === an
+                              ? 'bg-[#8b5cf6] border-[#a78bfa] text-white font-bold'
+                              : 'bg-[#0e0a16] border-[#2b2140] text-[#9b8eb3] hover:border-[#53407a]'
+                          }`}
+                        >
+                          {an}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Footer */}
+        <div className="px-4 py-3 bg-[#110c1b] border-t border-[#261d38] flex justify-end gap-2">
+          <button
+            onClick={onClose}
+            className="px-3 py-1.5 rounded-md bg-[#1e172f] hover:bg-[#2a2042] text-[#c7bce0] text-xs cursor-pointer"
+          >
+            İptal
+          </button>
+          <button
+            onClick={handleSave}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-[#8b5cf6] hover:bg-[#7c3aed] text-white text-xs font-medium cursor-pointer"
+          >
+            <Check className="w-3.5 h-3.5" />
+            Stilleri Uygula
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

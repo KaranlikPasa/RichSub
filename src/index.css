@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --rs-bg: #0d0914;
+    --rs-panel: #140f1f;
+    --rs-elevated: #1c152b;
+    --rs-border: #2b2140;
+    --rs-accent: #8b5cf6;
+    --rs-accent-soft: #a78bfa;
+    --rs-pink: #f472b6;
+    --rs-text: #f4effa;
+    --rs-muted: #9b8eb3;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: 'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: var(--rs-bg);
+    color: var(--rs-text);
+  }
+}
+
+/* Crisp custom scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #100b19;
+}
+::-webkit-scrollbar-thumb {
+  background: #302447;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #4b3970;
+}
+
+/* Checkerboard background for dummy video preview */
+.rs-checkerboard {
+  background-color: #120d1d;
+  background-image:
+    linear-gradient(45deg, #191228 25%, transparent 25%),
+    linear-gradient(-45deg, #191228 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #191228 75%),
+    linear-gradient(-45deg, transparent 75%, #191228 75%);
+  background-size: 24px 24px;
+  background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+}
+
+.font-mono-code {
+  font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace;
+}

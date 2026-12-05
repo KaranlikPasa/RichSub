@@ -1,0 +1,326 @@
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export interface SubtitleStreamInfo {
+  streamIndex: number;
+  subIndex: number;
+  codec: string;
+  language: string;
+  title: string;
+  isDefault: boolean;
+}
+
+export interface FontAttachmentInfo {
+  streamIndex: number;
+  filename: string;
+  mimetype: string;
+}
+
+export interface MediaProbeInfo {
+  filePath: string;
+  durationMs: number;
+  width: number;
+  height: number;
+  fps: number;
+  fpsString: string;
+  videoCodec: string;
+  pixFmt: string;
+  audioCodec: string;
+  hasAudio: boolean;
+  subtitleStreams: SubtitleStreamInfo[];
+  fontAttachments: FontAttachmentInfo[];
+}
+
+function getCacheDir(): string {
+  const dir = path.join(os.tmpdir(), 'richsub-cache');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function runProcessCapture(cmd: string, args: string[]): Promise<{ stdout: string; stderr: string; code: number }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const outChunks: Buffer[] = [];
+    const errChunks: Buffer[] = [];
+    child.stdout.on('data', (c) => outChunks.push(c));
+    child.stderr.on('data', (c) => errChunks.push(c));
+    child.on('error', (err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') {
+        reject(new Error(`${cmd} bulunamadı. Video ve MKV desteği için sistemde FFmpeg kurulu olmalıdır.`));
+      } else {
+        reject(err);
+      }
+    });
+    child.on('close', (code) => {
+      resolve({
+        stdout: Buffer.concat(outChunks).toString('utf8'),
+        stderr: Buffer.concat(errChunks).toString('utf8'),
+        code: code ?? 1,
+      });
+    });
+  });
+}
+
+function parseFps(rateStr: string | undefined): { fps: number; fpsString: string } {
+  if (!rateStr || rateStr === '0/0') {
+    return { fps: 24000 / 1001, fpsString: '23.976' };
+  }
+  const parts = rateStr.split('/');
+  if (parts.length === 2) {
+    const num = Number(parts[0]);
+    const den = Number(parts[1]);
+    if (den > 0 && num > 0) {
+      const fps = num / den;
+      return { fps, fpsString: fps.toFixed(3) };
+    }
+  }
+  const val = Number(rateStr);
+  if (Number.isFinite(val) && val > 0) {
+    return { fps: val, fpsString: val.toFixed(3) };
+  }
+  return { fps: 24000 / 1001, fpsString: '23.976' };
+}
+
+export async function probeMedia(filePath: string): Promise<MediaProbeInfo> {
+  const { stdout, stderr, code } = await runProcessCapture('ffprobe', [
+    '-v', 'quiet',
+    '-print_format', 'json',
+    '-show_format',
+    '-show_streams',
+    filePath,
+  ]);
+  if (code !== 0) {
+    throw new Error(`ffprobe failed: ${stderr || 'Unknown error'}`);
+  }
+
+  const parsed = JSON.parse(stdout);
+  const streams: any[] = parsed.streams || [];
+  const format = parsed.format || {};
+
+  const videoStream = streams.find((s) => s.codec_type === 'video' && s.disposition?.attached_pic !== 1);
+  const audioStream = streams.find((s) => s.codec_type === 'audio');
+
+  const subtitleStreams: SubtitleStreamInfo[] = [];
+  let subCounter = 0;
+  for (const s of streams) {
+    if (s.codec_type === 'subtitle') {
+      subtitleStreams.push({
+        streamIndex: s.index,
+        subIndex: subCounter++,
+        codec: s.codec_name || 'unknown',
+        language: s.tags?.language || 'und',
+        title: s.tags?.title || '',
+        isDefault: Boolean(s.disposition?.default),
+      });
+    }
+  }
+
+  const fontAttachments: FontAttachmentInfo[] = [];
+  for (const s of streams) {
+    if (s.codec_type === 'attachment') {
+      const filename = s.tags?.filename || s.tags?.FILENAME || '';
+      const mimetype = s.tags?.mimetype || s.tags?.MIMETYPE || '';
+      if (
+        /\.(ttf|otf|ttc|woff|woff2)$/i.test(filename) ||
+        /font|truetype|opentype/i.test(mimetype)
+      ) {
+        fontAttachments.push({
+          streamIndex: s.index,
+          filename: filename || `font_${s.index}.ttf`,
+          mimetype,
+        });
+      }
+    }
+  }
+
+  const fpsInfo = parseFps(videoStream?.avg_frame_rate !== '0/0' ? videoStream?.avg_frame_rate : videoStream?.r_frame_rate);
+  const durationSec = Number(format.duration || videoStream?.duration || 0);
+
+  return {
+    filePath,
+    durationMs: Math.round(durationSec * 1000),
+    width: Number(videoStream?.width || 1280),
+    height: Number(videoStream?.height || 720),
+    fps: fpsInfo.fps,
+    fpsString: fpsInfo.fpsString,
+    videoCodec: videoStream?.codec_name || 'unknown',
+    pixFmt: videoStream?.pix_fmt || 'yuv420p',
+    audioCodec: audioStream?.codec_name || '',
+    hasAudio: Boolean(audioStream),
+    subtitleStreams,
+    fontAttachments,
+  };
+}
+
+export async function extractSubtitleTrack(mkvPath: string, streamIndex: number, codec: string): Promise<{ content: string; format: 'ass' | 'srt' }> {
+  const isAss = codec === 'ass' || codec === 'ssa';
+  const outFormat = isAss ? 'ass' : 'srt';
+  const { stdout, stderr, code } = await runProcessCapture('ffmpeg', [
+    '-v', 'error',
+    '-i', mkvPath,
+    '-map', `0:${streamIndex}`,
+    '-f', outFormat,
+    'pipe:1',
+  ]);
+  if (code !== 0) {
+    throw new Error(`Altyazı izi çıkarılamadı: ${stderr}`);
+  }
+  return { content: stdout, format: outFormat };
+}
+
+export async function extractEmbeddedFonts(mkvPath: string): Promise<Array<{ name: string; data: Buffer }>> {
+  const stat = statSync(mkvPath);
+  const hash = createHash('sha1').update(`${mkvPath}:${stat.size}:${stat.mtimeMs}`).digest('hex').slice(0, 12);
+  const fontDir = path.join(getCacheDir(), 'fonts', hash);
+  mkdirSync(fontDir, { recursive: true });
+
+  const existing = readdirSync(fontDir).filter((f) => /\.(ttf|otf|ttc)$/i.test(f));
+  if (existing.length === 0) {
+    await new Promise<void>((resolve) => {
+      const child = spawn(
+        'ffmpeg',
+        ['-v', 'error', '-dump_attachment:t', '', '-i', mkvPath],
+        { cwd: fontDir, stdio: 'ignore' }
+      );
+      child.on('close', () => resolve());
+      child.on('error', () => resolve());
+    });
+  }
+
+  const files = readdirSync(fontDir).filter((f) => /\.(ttf|otf|ttc)$/i.test(f));
+  return files.map((name) => ({
+    name,
+    data: readFileSync(path.join(fontDir, name)),
+  }));
+}
+
+export async function prepareVideoForPlayback(
+  probe: MediaProbeInfo,
+  onProgress?: (percent: number, stage: string) => void
+): Promise<string> {
+  const ext = path.extname(probe.filePath).toLowerCase();
+  const is8BitH264 = probe.videoCodec === 'h264' && (probe.pixFmt === 'yuv420p' || probe.pixFmt === 'yuvj420p');
+  const isWebVideo = is8BitH264 || probe.videoCodec === 'vp9' || probe.videoCodec === 'vp8' || probe.videoCodec === 'av1';
+  const isWebAudio = !probe.hasAudio || ['aac', 'mp3', 'opus', 'vorbis'].includes(probe.audioCodec);
+
+  // Directly playable container + codecs
+  if ((ext === '.mp4' || ext === '.webm' || ext === '.m4v') && isWebVideo && isWebAudio) {
+    return probe.filePath;
+  }
+
+  const stat = statSync(probe.filePath);
+  const hash = createHash('sha1').update(`${probe.filePath}:${stat.size}:${stat.mtimeMs}`).digest('hex').slice(0, 16);
+  const outDir = path.join(getCacheDir(), 'videos');
+  mkdirSync(outDir, { recursive: true });
+  const outPath = path.join(outDir, `${hash}.mp4`);
+
+  if (existsSync(outPath) && statSync(outPath).size > 1024) {
+    onProgress?.(100, 'Önbellekten yüklendi');
+    return outPath;
+  }
+
+  const tmpPath = `${outPath}.part.mp4`;
+  let args: string[];
+  let stageLabel: string;
+
+  if (is8BitH264 && isWebAudio) {
+    // Lightning-fast zero-reencode remux (~0.5-1.5s for 24-min 1080p anime!)
+    stageLabel = 'MKV hızlı remux (kayıpsız)...';
+    args = [
+      '-y', '-v', 'error', '-progress', 'pipe:1',
+      '-i', probe.filePath,
+      '-map', '0:v:0',
+      ...(probe.hasAudio ? ['-map', '0:a:0'] : []),
+      '-c', 'copy',
+      '-movflags', '+faststart',
+      tmpPath,
+    ];
+  } else if (is8BitH264) {
+    // Copy video, transcode audio (e.g. FLAC/AC3 -> AAC)
+    stageLabel = 'Ses AAC formatına çevriliyor (video kopya)...';
+    args = [
+      '-y', '-v', 'error', '-progress', 'pipe:1',
+      '-i', probe.filePath,
+      '-map', '0:v:0',
+      '-map', '0:a:0',
+      '-c:v', 'copy',
+      '-c:a', 'aac', '-b:a', '192k', '-ac', '2',
+      '-movflags', '+faststart',
+      tmpPath,
+    ];
+  } else {
+    // 10-bit H.264 / HEVC BD releases -> fast 8-bit preview proxy
+    stageLabel = '10-bit / HEVC video hızlı önizleme proxy oluşturuluyor...';
+    args = [
+      '-y', '-v', 'error', '-progress', 'pipe:1',
+      '-i', probe.filePath,
+      '-map', '0:v:0',
+      ...(probe.hasAudio ? ['-map', '0:a:0'] : []),
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-pix_fmt', 'yuv420p',
+      ...(probe.hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ac', '2'] : []),
+      '-movflags', '+faststart',
+      tmpPath,
+    ];
+  }
+
+  onProgress?.(2, stageLabel);
+
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stderrText = '';
+    child.stderr.on('data', (c) => {
+      stderrText += c.toString('utf8');
+    });
+    child.stdout.on('data', (chunk: Buffer) => {
+      const text = chunk.toString('utf8');
+      const m = text.match(/out_time_us=(\d+)/);
+      if (m && probe.durationMs > 0) {
+        const curMs = Number(m[1]) / 1000;
+        const pct = Math.min(99, Math.max(2, Math.round((curMs / probe.durationMs) * 100)));
+        onProgress?.(pct, stageLabel);
+      }
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`FFmpeg video hazırlama hatası (${code}): ${stderrText}`));
+      }
+    });
+  });
+
+  const fs = await import('node:fs');
+  fs.renameSync(tmpPath, outPath);
+  onProgress?.(100, 'Hazır');
+  return outPath;
+}
+
+export async function extractKeyframes(filePath: string): Promise<number[]> {
+  // Fast packet-level keyframe scan (reads only container index/packet flags, does NOT decode video!)
+  const { stdout, code } = await runProcessCapture('ffprobe', [
+    '-v', 'error',
+    '-select_streams', 'v:0',
+    '-show_entries', 'packet=pts_time,flags',
+    '-of', 'csv=p=0',
+    filePath,
+  ]);
+  if (code !== 0) return [];
+
+  const keyframes: number[] = [];
+  const lines = stdout.split('\n');
+  for (const line of lines) {
+    if (!line.includes('K')) continue;
+    const commaIdx = line.indexOf(',');
+    if (commaIdx <= 0) continue;
+    const sec = Number(line.slice(0, commaIdx));
+    if (Number.isFinite(sec) && sec >= 0) {
+      keyframes.push(Math.round(sec * 1000));
+    }
+  }
+  keyframes.sort((a, b) => a - b);
+  return keyframes;
+}

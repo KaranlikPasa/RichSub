@@ -1,0 +1,95 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+
+export interface RenderFramePayload {
+  status: 'unchanged' | 'empty' | 'frame';
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  rgba?: Uint8Array;
+}
+
+export interface SubtitleStreamInfo {
+  streamIndex: number;
+  subIndex: number;
+  codec: string;
+  language: string;
+  title: string;
+  isDefault: boolean;
+}
+
+export interface MediaProbeInfo {
+  filePath: string;
+  durationMs: number;
+  width: number;
+  height: number;
+  fps: number;
+  fpsString: string;
+  videoCodec: string;
+  pixFmt: string;
+  audioCodec: string;
+  hasAudio: boolean;
+  subtitleStreams: SubtitleStreamInfo[];
+  fontAttachments: Array<{ streamIndex: number; filename: string; mimetype: string }>;
+}
+
+const api = {
+  getPathForFile: (file: File): string => webUtils.getPathForFile(file),
+  setDirtyState: (dirty: boolean, fileName: string): void => ipcRenderer.send('app:setDirty', dirty, fileName),
+  confirmClose: (): void => ipcRenderer.send('app:confirmClose'),
+  confirmUnsaved: (actionLabel: string): Promise<number> => ipcRenderer.invoke('dialog:confirmUnsaved', actionLabel),
+  onRequestSaveAndClose: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on('app:requestSaveAndClose', listener);
+    return () => {
+      ipcRenderer.removeListener('app:requestSaveAndClose', listener);
+    };
+  },
+  openSubtitleDialog: (): Promise<string | null> => ipcRenderer.invoke('dialog:openSubtitle'),
+  openReferenceDialog: (): Promise<string | null> => ipcRenderer.invoke('dialog:openReference'),
+  openVideoDialog: (): Promise<string | null> => ipcRenderer.invoke('dialog:openVideo'),
+  saveSubtitleDialog: (defaultPath?: string, preferredFormat?: 'ass' | 'srt'): Promise<string | null> =>
+    ipcRenderer.invoke('dialog:saveSubtitle', defaultPath, preferredFormat),
+  listSystemFonts: (): Promise<string[]> => ipcRenderer.invoke('app:listFonts'),
+
+  readTextFile: (filePath: string): Promise<{ filePath: string; fileName: string; content: string }> =>
+    ipcRenderer.invoke('fs:readText', filePath),
+  writeTextFile: (filePath: string, content: string, withBom = true): Promise<{ ok: boolean; filePath: string }> =>
+    ipcRenderer.invoke('fs:writeText', filePath, content, withBom),
+  autosave: (fileName: string, content: string): Promise<{ ok: boolean; target?: string }> =>
+    ipcRenderer.invoke('fs:autosave', fileName, content),
+  resolveRelative: (baseFilePath: string, relativePath: string): Promise<string | null> =>
+    ipcRenderer.invoke('fs:resolveRelative', baseFilePath, relativePath),
+  getRecentFiles: (): Promise<string[]> => ipcRenderer.invoke('app:getRecentFiles'),
+
+  probeMedia: (filePath: string): Promise<MediaProbeInfo> => ipcRenderer.invoke('media:probe', filePath),
+  extractSubtitleTrack: (
+    mkvPath: string,
+    streamIndex: number,
+    codec: string
+  ): Promise<{ content: string; format: 'ass' | 'srt' }> =>
+    ipcRenderer.invoke('media:extractSubtitle', mkvPath, streamIndex, codec),
+  prepareVideo: (
+    filePath: string
+  ): Promise<{ probe: MediaProbeInfo; streamUrl: string; playablePath: string }> =>
+    ipcRenderer.invoke('media:prepareVideo', filePath),
+  extractKeyframes: (filePath: string): Promise<number[]> =>
+    ipcRenderer.invoke('media:extractKeyframes', filePath),
+  onMediaProgress: (cb: (data: { percent: number; stage: string }) => void) => {
+    const listener = (_evt: Electron.IpcRendererEvent, data: { percent: number; stage: string }) => cb(data);
+    ipcRenderer.on('media:progress', listener);
+    return () => {
+      ipcRenderer.removeListener('media:progress', listener);
+    };
+  },
+
+  assAvailable: (): Promise<boolean> => ipcRenderer.invoke('ass:available'),
+  assInit: (width: number, height: number): Promise<boolean> => ipcRenderer.invoke('ass:init', width, height),
+  assLoadTrack: (assUtf8: string): Promise<boolean> => ipcRenderer.invoke('ass:loadTrack', assUtf8),
+  assRenderFrame: (timeMs: number, force = false): Promise<RenderFramePayload> =>
+    ipcRenderer.invoke('ass:renderFrame', timeMs, force),
+};
+
+contextBridge.exposeInMainWorld('richsub', api);
+
+export type RichSubApi = typeof api;

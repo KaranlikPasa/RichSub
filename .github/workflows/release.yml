@@ -1,0 +1,123 @@
+name: Build & Release RichSub
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Linux AppImage (x64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install libass & build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ pkg-config libass-dev
+
+      - name: Install npm dependencies
+        run: npm install
+
+      - name: Build native libass daemon & bundle shared libass
+        run: |
+          npm run build:native
+          chmod +x native/bin/richsub-assd
+
+      - name: Build AppImage
+        run: npm run build:app && npx electron-builder --linux AppImage --publish never
+
+      - name: Upload Linux AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: richsub-linux-appimage
+          path: release/*.AppImage
+
+  build-windows:
+    name: Windows EXE (Setup & Portable x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup MSYS2 MinGW64 + libass
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-libass
+
+      - name: Build native richsub-assd.exe and copy runtime DLLs
+        shell: msys2 {0}
+        run: |
+          mkdir -p native/bin
+          g++ -O2 -std=c++17 -Wall -Wextra native/richsub_assd.cpp $(pkg-config --cflags --libs libass) -o native/bin/richsub-assd.exe
+          ldd native/bin/richsub-assd.exe | grep '/mingw64/bin/' | awk '{print $3}' | xargs -I{} cp -v {} native/bin/
+          ls -lh native/bin/
+
+      - name: Install npm dependencies
+        run: npm install
+
+      - name: Build Windows EXE (NSIS Installer + Portable)
+        run: npm run build:app && npx electron-builder --win nsis portable --publish never
+
+      - name: Upload Windows EXE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: richsub-windows-exe
+          path: release/*.exe
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: richsub-linux-appimage
+          path: release-assets
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: richsub-windows-exe
+          path: release-assets
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Create / Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.1.0' }}
+          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.1.0' }}
+          body: |
+            ## RichSub — Modern ASS/SSA Altyazı Editörü
+
+            ### İndirmeler
+            - **Linux**: `RichSub-*.AppImage` (çalıştırmak için `chmod +x RichSub-*.AppImage && ./RichSub-*.AppImage`)
+            - **Windows (Kurulum)**: `RichSub-Setup-*.exe`
+            - **Windows (Taşınabilir / Kurulumsuz)**: `RichSub-Portable-*.exe`
+
+            > **Not:** Video ve MKV gömülü altyazı/font çıkarımı için sistemde `FFmpeg` kurulu olması önerilir. `.ass` / `.srt` düzenleme ve canlı `libass` önizlemesi doğrudan çalışır.
+          files: release-assets/*

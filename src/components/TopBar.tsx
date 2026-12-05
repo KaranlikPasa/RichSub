@@ -20,6 +20,8 @@ import { useSubtitleStore } from '../store/useSubtitleStore';
 
 interface TopBarProps {
   recentFiles: string[];
+  rpcConnected: boolean;
+  rpcEnabled: boolean;
   onNew: () => void;
   onOpenSubtitle: () => void;
   onOpenRecent: (filePath: string) => void;
@@ -31,10 +33,13 @@ interface TopBarProps {
   onOpenStyles: () => void;
   onOpenFindReplace: () => void;
   onOpenRichPanel: () => void;
+  onOpenDiscordRpc: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
   recentFiles,
+  rpcConnected,
+  rpcEnabled,
   onNew,
   onOpenSubtitle,
   onOpenRecent,
@@ -46,6 +51,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenStyles,
   onOpenFindReplace,
   onOpenRichPanel,
+  onOpenDiscordRpc,
 }) => {
   const fileName = useSubtitleStore((s) => s.fileName);
   const dirty = useSubtitleStore((s) => s.dirty);
@@ -259,6 +265,25 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <Sparkles className="w-3.5 h-3.5 text-[#f472b6]" />
           RichPanel
+        </button>
+
+        <button
+          onClick={onOpenDiscordRpc}
+          title="Discord Rich Presence (DC) Ayarları"
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+            rpcConnected
+              ? 'bg-[#5865F2]/25 hover:bg-[#5865F2]/35 text-[#c9ceff] ring-1 ring-[#5865F2]/50'
+              : rpcEnabled
+                ? 'bg-[#2a2244] hover:bg-[#362c57] text-[#d7cce8]'
+                : 'bg-[#1b142a] hover:bg-[#271d3d] text-[#b5a7cf]'
+          }`}
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              rpcConnected ? 'bg-emerald-400' : rpcEnabled ? 'bg-amber-400 animate-pulse' : 'bg-[#5865F2]'
+            }`}
+          />
+          DC
         </button>
 
         {/* Compact Tools Dropdown */}

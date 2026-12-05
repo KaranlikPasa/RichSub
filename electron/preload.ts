@@ -18,6 +18,31 @@ export interface SubtitleStreamInfo {
   isDefault: boolean;
 }
 
+export interface DiscordRpcSettings {
+  enabled: boolean;
+  autoStart: boolean;
+  clientId: string;
+  activityType: string;
+  customDetails: string;
+  showFilename: boolean;
+  cleanFilename: boolean;
+  customState: string;
+  showElapsedTime: boolean;
+  resetTimerOnFileChange: boolean;
+  largeImageKey: string;
+  largeImageText: string;
+}
+
+export interface DiscordRpcStatus {
+  enabled: boolean;
+  connected: boolean;
+  startTimestamp: number | null;
+  effectiveDetails: string;
+  effectiveState: string;
+  currentFileName: string;
+  lastError: string | null;
+}
+
 export interface MediaProbeInfo {
   filePath: string;
   durationMs: number;
@@ -88,6 +113,22 @@ const api = {
   assLoadTrack: (assUtf8: string): Promise<boolean> => ipcRenderer.invoke('ass:loadTrack', assUtf8),
   assRenderFrame: (timeMs: number, force = false): Promise<RenderFramePayload> =>
     ipcRenderer.invoke('ass:renderFrame', timeMs, force),
+
+  rpcGet: (): Promise<{ settings: DiscordRpcSettings; status: DiscordRpcStatus }> =>
+    ipcRenderer.invoke('rpc:get'),
+  rpcUpdate: (
+    patch: Partial<DiscordRpcSettings>
+  ): Promise<{ settings: DiscordRpcSettings; status: DiscordRpcStatus }> =>
+    ipcRenderer.invoke('rpc:update', patch),
+  rpcSetFile: (fileName: string): void => ipcRenderer.send('rpc:setFile', fileName),
+  rpcReconnect: (): Promise<DiscordRpcStatus | null> => ipcRenderer.invoke('rpc:reconnect'),
+  onRpcStatus: (cb: (status: DiscordRpcStatus) => void) => {
+    const listener = (_evt: Electron.IpcRendererEvent, status: DiscordRpcStatus) => cb(status);
+    ipcRenderer.on('rpc:status', listener);
+    return () => {
+      ipcRenderer.removeListener('rpc:status', listener);
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld('richsub', api);

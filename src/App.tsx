@@ -9,6 +9,7 @@ import { SubtitleGrid } from './components/SubtitleGrid';
 import { TopBar } from './components/TopBar';
 import { VideoStage } from './components/VideoStage';
 import { FindReplaceModal } from './components/modals/FindReplaceModal';
+import { DiscordRpcModal } from './components/modals/DiscordRpcModal';
 import { MkvTrackModal } from './components/modals/MkvTrackModal';
 import { RichPanelModal } from './components/modals/RichPanelModal';
 import { ShiftTimesModal } from './components/modals/ShiftTimesModal';
@@ -36,6 +37,11 @@ export const App: React.FC = () => {
   const [styleOpen, setStyleOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [richPanelOpen, setRichPanelOpen] = useState(false);
+  const [discordRpcOpen, setDiscordRpcOpen] = useState(false);
+  const [rpcState, setRpcState] = useState<{ enabled: boolean; connected: boolean }>({
+    enabled: false,
+    connected: false,
+  });
   const [dragActive, setDragActive] = useState(false);
 
   // Resizable layout proportions
@@ -64,10 +70,23 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [toast, setToast]);
 
-  // Sync dirty state & window title to Electron main process for close-confirmation guard
+  // Sync dirty state & window title + Discord RPC file name
   useEffect(() => {
     window.richsub?.setDirtyState?.(dirty, fileName);
+    window.richsub?.rpcSetFile?.(fileName);
   }, [dirty, fileName]);
+
+  // Subscribe to Discord RPC live status
+  useEffect(() => {
+    window.richsub?.rpcGet?.().then((res) => {
+      if (res?.status) {
+        setRpcState({ enabled: res.status.enabled, connected: res.status.connected });
+      }
+    }).catch(() => {});
+    return window.richsub?.onRpcStatus?.((st) => {
+      setRpcState({ enabled: st.enabled, connected: st.connected });
+    });
+  }, []);
 
   // Listen to FFmpeg video preparation progress
   useEffect(() => {
@@ -506,6 +525,8 @@ export const App: React.FC = () => {
     >
       <TopBar
         recentFiles={recentFiles}
+        rpcConnected={rpcState.connected}
+        rpcEnabled={rpcState.enabled}
         onNew={handleNewDocument}
         onOpenSubtitle={handleOpenSubtitleDialog}
         onOpenRecent={async (fp) => {
@@ -520,6 +541,7 @@ export const App: React.FC = () => {
         onOpenStyles={() => setStyleOpen(true)}
         onOpenFindReplace={() => setFindOpen(true)}
         onOpenRichPanel={() => setRichPanelOpen(true)}
+        onOpenDiscordRpc={() => setDiscordRpcOpen(true)}
       />
 
       {/* Auto-detected Linked Video Banner (from [Aegisub Project Garbage]) */}
@@ -607,6 +629,12 @@ export const App: React.FC = () => {
       {styleOpen && <StyleManagerModal onClose={() => setStyleOpen(false)} />}
       {findOpen && <FindReplaceModal onClose={() => setFindOpen(false)} />}
       {richPanelOpen && <RichPanelModal onClose={() => setRichPanelOpen(false)} />}
+      {discordRpcOpen && (
+        <DiscordRpcModal
+          onClose={() => setDiscordRpcOpen(false)}
+          onStatusSync={(st) => setRpcState({ enabled: st.enabled, connected: st.connected })}
+        />
+      )}
     </div>
   );
 };

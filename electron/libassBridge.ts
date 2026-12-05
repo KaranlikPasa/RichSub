@@ -28,9 +28,15 @@ export class LibassBridge {
 
   constructor(appRoot: string, isPackaged = false) {
     const exeName = process.platform === 'win32' ? 'richsub-assd.exe' : 'richsub-assd';
-    this.binPath = isPackaged
-      ? path.join(process.resourcesPath, 'native', exeName)
-      : path.join(appRoot, 'native', 'bin', exeName);
+    const packagedPath = path.join(process.resourcesPath || '', 'native', exeName);
+    const localPath = path.join(appRoot, 'native', 'bin', exeName);
+    if (isPackaged && existsSync(packagedPath)) {
+      this.binPath = packagedPath;
+    } else if (existsSync(localPath)) {
+      this.binPath = localPath;
+    } else {
+      this.binPath = isPackaged ? packagedPath : localPath;
+    }
   }
 
   public isAvailable(): boolean {

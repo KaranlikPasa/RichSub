@@ -1,10 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
 import { execFile } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { DiscordRpcManager, DiscordRpcSettings } from './discordRpc';
 import { LibassBridge } from './libassBridge';
 import {
   extractEmbeddedFonts,
@@ -16,15 +17,40 @@ import {
 
 let mainWindow: BrowserWindow | null = null;
 let libass: LibassBridge | null = null;
+let discordRpc: DiscordRpcManager | null = null;
 let mediaServer: http.Server | null = null;
 let mediaServerPort = 0;
 let isDocumentDirty = false;
 let currentDocumentName = 'Yeni Altyazı.ass';
 let allowCloseWithoutPrompt = false;
+const isSmokeTest = process.argv.includes('--smoke-test');
 const mediaToken = randomBytes(16).toString('hex');
 const registeredMediaFiles = new Map<string, string>(); // id -> absolute path
 
 const appRoot = path.resolve(__dirname, '..');
+
+function logFatalError(label: string, err: unknown): void {
+  const text = `[${new Date().toISOString()}] ${label}: ${err instanceof Error ? err.stack || err.message : String(err)}\n`;
+  console.error(text);
+  try {
+    const dir = app.getPath('userData');
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(path.join(dir, 'richsub-error.log'), text, 'utf8');
+  } catch {
+    // ignore
+  }
+}
+
+process.on('uncaughtException', (err) => {
+  logFatalError('uncaughtException', err);
+  if (app.isReady() && !isSmokeTest) {
+    dialog.showErrorBox('RichSub Başlatma Hatası', String(err?.stack || err));
+  }
+});
+
+process.on('unhandledRejection', (reason) => {
+  logFatalError('unhandledRejection', reason);
+});
 
 function getRichSubDataDir(): string {
   const dir = app.getPath('userData');
@@ -138,15 +164,17 @@ function registerMediaUrl(filePath: string): string {
 function createWindow(): void {
   Menu.setApplicationMenu(null);
 
-  const iconPath = app.isPackaged
-    ? path.join(process.resourcesPath, 'icon.png')
-    : path.join(appRoot, 'build', 'icon.png');
+  const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+  const packagedIcon = path.join(process.resourcesPath || '', iconFile);
+  const localIcon = path.join(appRoot, 'build', iconFile);
+  const iconPath = existsSync(packagedIcon) ? packagedIcon : localIcon;
 
   mainWindow = new BrowserWindow({
     width: 1520,
     height: 940,
     minWidth: 1080,
     minHeight: 680,
+    show: !isSmokeTest,
     backgroundColor: '#0d0914',
     title: 'RichSub',
     ...(existsSync(iconPath) ? { icon: iconPath } : {}),
@@ -157,6 +185,26 @@ function createWindow(): void {
       sandbox: false,
     },
   });
+
+  mainWindow.webContents.on('did-fail-load', (_evt, code, desc, url) => {
+    logFatalError('did-fail-load', `${code} ${desc} (${url})`);
+    if (isSmokeTest) {
+      app.exit(1);
+    }
+  });
+
+  if (isSmokeTest) {
+    mainWindow.webContents.once('did-finish-load', async () => {
+      try {
+        const assOk = Boolean(libass?.isAvailable() && (await libass.init(640, 360)));
+        console.log(`RICHSUB_SMOKE_OK ass=${assOk}`);
+        app.exit(assOk ? 0 : 2);
+      } catch (err) {
+        logFatalError('smoke-test', err);
+        app.exit(1);
+      }
+    });
+  }
 
   const devUrl = process.env.RICHSUB_DEV_URL;
   if (devUrl) {
@@ -478,13 +526,54 @@ function registerIpc(): void {
     if (!libass?.isAvailable()) return { status: 'empty' };
     return libass.renderFrame(timeMs, force);
   });
+
+  // Discord Rich Presence IPC
+  ipcMain.handle('rpc:get', () => {
+    return {
+      settings: discordRpc?.getSettings(),
+      status: discordRpc?.getStatus(),
+    };
+  });
+
+  ipcMain.handle('rpc:update', (_evt, patch: Partial<DiscordRpcSettings>) => {
+    if (!discordRpc) return null;
+    return discordRpc.updateSettings(patch);
+  });
+
+  ipcMain.on('rpc:setFile', (_evt, fileName: string) => {
+    discordRpc?.setCurrentFile(fileName);
+  });
+
+  ipcMain.handle('rpc:reconnect', async () => {
+    if (!discordRpc) return null;
+    await discordRpc.connectAndSync();
+    return discordRpc.getStatus();
+  });
 }
 
 app.whenReady().then(async () => {
-  libass = new LibassBridge(appRoot, app.isPackaged);
-  await startMediaServer();
-  registerIpc();
-  createWindow();
+  try {
+    libass = new LibassBridge(appRoot, app.isPackaged);
+    discordRpc = new DiscordRpcManager(getRichSubDataDir(), (status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('rpc:status', status);
+      }
+    });
+    await startMediaServer();
+    registerIpc();
+    createWindow();
+    if (!isSmokeTest) {
+      discordRpc.startIfEnabled();
+    }
+  } catch (err) {
+    logFatalError('whenReady', err);
+    if (isSmokeTest) {
+      app.exit(1);
+    } else {
+      dialog.showErrorBox('RichSub Başlatılamadı', String(err));
+      app.quit();
+    }
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -492,6 +581,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
+  discordRpc?.dispose();
   libass?.dispose();
   mediaServer?.close();
   if (process.platform !== 'darwin') {

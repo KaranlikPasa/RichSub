@@ -29,7 +29,9 @@ export interface DiscordRpcStatus {
   lastError: string | null;
 }
 
-export const DEFAULT_RPC_CLIENT_ID = '592657785368477728';
+export const DEFAULT_RPC_CLIENT_ID = '1578826307146489866';
+export const LEGACY_AEGISUB_CLIENT_ID = '592657785368477728';
+export const RICHSUB_ICON_URL = 'https://raw.githubusercontent.com/KaranlikPasa/RichSub/main/build/icon.png';
 
 export const DEFAULT_RPC_SETTINGS: DiscordRpcSettings = {
   enabled: false,
@@ -42,7 +44,7 @@ export const DEFAULT_RPC_SETTINGS: DiscordRpcSettings = {
   customState: '',
   showElapsedTime: true,
   resetTimerOnFileChange: true,
-  largeImageKey: 'aegisub',
+  largeImageKey: RICHSUB_ICON_URL,
   largeImageText: 'RichSub — Modern Altyazı Editörü',
 };
 
@@ -139,7 +141,14 @@ export class DiscordRpcManager {
     try {
       if (existsSync(this.settingsPath)) {
         const parsed = JSON.parse(readFileSync(this.settingsPath, 'utf8'));
-        return { ...DEFAULT_RPC_SETTINGS, ...parsed };
+        const merged = { ...DEFAULT_RPC_SETTINGS, ...parsed };
+        if (!merged.clientId || merged.clientId === LEGACY_AEGISUB_CLIENT_ID) {
+          merged.clientId = DEFAULT_RPC_CLIENT_ID;
+        }
+        if (!merged.largeImageKey || merged.largeImageKey === 'aegisub') {
+          merged.largeImageKey = RICHSUB_ICON_URL;
+        }
+        return merged;
       }
     } catch {
       // ignore corrupted config
@@ -408,7 +417,7 @@ export class DiscordRpcManager {
     const activity: Record<string, unknown> = {
       details,
       assets: {
-        large_image: this.settings.largeImageKey || 'aegisub',
+        large_image: this.settings.largeImageKey || RICHSUB_ICON_URL,
         large_text: this.settings.largeImageText || 'RichSub',
       },
     };

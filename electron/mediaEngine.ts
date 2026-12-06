@@ -1,8 +1,22 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+
+export function resolveFfmpegBin(name: 'ffmpeg' | 'ffprobe'): string {
+  const exe = process.platform === 'win32' ? `${name}.exe` : name;
+  const candidates = [
+    path.join(process.resourcesPath || '', 'ffmpeg', exe),
+    path.join(process.resourcesPath || '', 'native', exe),
+    path.resolve(__dirname, '..', 'native', 'ffmpeg', exe),
+    path.resolve(__dirname, '..', 'native', 'bin', exe),
+  ];
+  for (const c of candidates) {
+    if (c && existsSync(c)) return c;
+  }
+  return exe;
+}
 
 export interface SubtitleStreamInfo {
   streamIndex: number;
@@ -40,16 +54,17 @@ function getCacheDir(): string {
   return dir;
 }
 
-function runProcessCapture(cmd: string, args: string[]): Promise<{ stdout: string; stderr: string; code: number }> {
+function runProcessCapture(cmd: 'ffmpeg' | 'ffprobe', args: string[]): Promise<{ stdout: string; stderr: string; code: number }> {
+  const bin = resolveFfmpegBin(cmd);
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     const outChunks: Buffer[] = [];
     const errChunks: Buffer[] = [];
     child.stdout.on('data', (c) => outChunks.push(c));
     child.stderr.on('data', (c) => errChunks.push(c));
     child.on('error', (err: NodeJS.ErrnoException) => {
       if (err.code === 'ENOENT') {
-        reject(new Error(`${cmd} bulunamadı. Video ve MKV desteği için sistemde FFmpeg kurulu olmalıdır.`));
+        reject(new Error(`${cmd} bulunamadı. Video ve MKV desteği için FFmpeg gereklidir.`));
       } else {
         reject(err);
       }
@@ -181,9 +196,9 @@ export async function extractEmbeddedFonts(mkvPath: string): Promise<Array<{ nam
   if (existing.length === 0) {
     await new Promise<void>((resolve) => {
       const child = spawn(
-        'ffmpeg',
+        resolveFfmpegBin('ffmpeg'),
         ['-v', 'error', '-dump_attachment:t', '', '-i', mkvPath],
-        { cwd: fontDir, stdio: 'ignore' }
+        { cwd: fontDir, stdio: 'ignore', windowsHide: true }
       );
       child.on('close', () => resolve());
       child.on('error', () => resolve());
@@ -269,7 +284,7 @@ export async function prepareVideoForPlayback(
   onProgress?.(2, stageLabel);
 
   await new Promise<void>((resolve, reject) => {
-    const child = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(resolveFfmpegBin('ffmpeg'), args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let stderrText = '';
     child.stderr.on('data', (c) => {
       stderrText += c.toString('utf8');
@@ -283,7 +298,13 @@ export async function prepareVideoForPlayback(
         onProgress?.(pct, stageLabel);
       }
     });
-    child.on('error', reject);
+    child.on('error', (err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') {
+        reject(new Error('ffmpeg bulunamadı. Video işlemek için FFmpeg gereklidir.'));
+      } else {
+        reject(err);
+      }
+    });
     child.on('close', (code) => {
       if (code === 0) {
         resolve();
@@ -293,8 +314,14 @@ export async function prepareVideoForPlayback(
     });
   });
 
-  const fs = await import('node:fs');
-  fs.renameSync(tmpPath, outPath);
+  if (existsSync(outPath)) {
+    try {
+      unlinkSync(outPath);
+    } catch {
+      // ignore
+    }
+  }
+  renameSync(tmpPath, outPath);
   onProgress?.(100, 'Hazır');
   return outPath;
 }

@@ -34,6 +34,7 @@ jobs:
         run: |
           npm run build:native
           chmod +x native/bin/richsub-assd
+          mkdir -p native/ffmpeg
 
       - name: Build AppImage
         run: npm run build:app && npx electron-builder --linux AppImage --publish never
@@ -74,15 +75,37 @@ jobs:
           ldd native/bin/richsub-assd.exe | grep '/ucrt64/bin/' | awk '{print $3}' | xargs -I{} cp -v {} native/bin/
           ls -lh native/bin/
 
+      - name: Download and bundle Windows FFmpeg + FFprobe
+        shell: pwsh
+        run: |
+          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip"
+          $zip = "$env:TEMP\ffmpeg-win64.zip"
+          $extract = "$env:TEMP\ffmpeg-extract"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $extract -Force
+          $binDir = Get-ChildItem -Path $extract -Directory | Select-Object -First 1 | ForEach-Object { Join-Path $_.FullName "bin" }
+          New-Item -ItemType Directory -Force -Path "native\ffmpeg" | Out-Null
+          Copy-Item -Path (Join-Path $binDir "ffmpeg.exe") -Destination "native\ffmpeg\"
+          Copy-Item -Path (Join-Path $binDir "ffprobe.exe") -Destination "native\ffmpeg\"
+          Copy-Item -Path (Join-Path $binDir "*.dll") -Destination "native\ffmpeg\"
+          Get-ChildItem "native\ffmpeg" | Format-Table Name, Length
+
       - name: Install npm dependencies
         run: npm install
 
       - name: Build Windows EXE (NSIS Installer + Portable)
         run: npm run build:app && npx electron-builder --win nsis portable --publish never
 
-      - name: Smoke Test Windows RichSub.exe & native libass daemon
+      - name: Smoke Test Windows RichSub.exe, libass & bundled FFmpeg
         shell: pwsh
         run: |
+          $ff = Join-Path (Get-Location) "release\win-unpacked\resources\ffmpeg\ffmpeg.exe"
+          $fp = Join-Path (Get-Location) "release\win-unpacked\resources\ffmpeg\ffprobe.exe"
+          & $ff -version | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $fp -version | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
           $exe = Join-Path (Get-Location) "release\win-unpacked\RichSub.exe"
           Write-Host "Running Windows smoke test on $exe"
           $p = Start-Process -FilePath $exe -ArgumentList "--smoke-test","--no-sandbox","--disable-gpu" -NoNewWindow -PassThru -Wait
@@ -122,19 +145,18 @@ jobs:
       - name: Create / Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.2.0' }}
-          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.2.0' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.2.2' }}
+          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.2.2' }}
           body: |
             ## RichSub — Modern ASS/SSA Altyazı Editörü
 
-            ### Yenilikler
-            - **Gömülü Discord RPC (`DC`)**: Üst bardan tek tıkla açılan **RichSub Discord RPC** paneli (canlı Discord görünümü, aktivite seçimi, otomatik dosya adı sadeleştirme, geçen süre ve otomatik başlatma).
-            - **Windows `.exe` Açılış Düzeltmesi**: `asar` bütünlük çakışması giderildi, çok çözünürlüklü Windows `.ico` eklendi, `UCRT64` yerel `libass` derlemesine geçildi ve CI üzerinde gerçek `RichSub.exe` açılış testi doğrulandı.
+            ### Yenilikler (`v0.2.2`)
+            - **Windows Dahili FFmpeg & FFprobe**: `ffmpeg.exe` ve `ffprobe.exe` artık Windows paketine gömülü gelir — ek FFmpeg kurulumu gerekmeden MKV, video, gömülü altyazı ve font çıkarma doğrudan çalışır.
+            - **Temiz Arka Plan Çalıştırma**: Windows'ta FFmpeg/libass çağrılarında siyah konsol penceresi açılması engellendi (`windowsHide: true`).
+            - **Resmi RichSub Discord RPC**: `RichSub` başlığı ve logosuyla yerleşik Discord Rich Presence (`DC`).
 
             ### İndirmeler
+            - **Windows (Kurulum — FFmpeg Dahil)**: `RichSub-Setup-*.exe`
+            - **Windows (Taşınabilir — FFmpeg Dahil)**: `RichSub-Portable-*.exe`
             - **Linux**: `RichSub-*.AppImage` (`chmod +x RichSub-*.AppImage && ./RichSub-*.AppImage`)
-            - **Windows (Kurulum)**: `RichSub-Setup-*.exe`
-            - **Windows (Taşınabilir / Kurulumsuz)**: `RichSub-Portable-*.exe`
-
-            > **Not:** Video ve MKV gömülü altyazı/font çıkarımı için sistemde `FFmpeg` kurulu olması önerilir. `.ass` / `.srt` düzenleme ve canlı `libass` önizlemesi doğrudan çalışır.
           files: release-assets/*

@@ -3,4 +3,5 @@ dist/
 dist-electron/
 release/
 native/bin/
+native/ffmpeg/
 *.log

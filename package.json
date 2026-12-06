@@ -1,6 +1,6 @@
 {
   "name": "richsub",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "RichSub — Modern ASS/SSA Altyazı Editörü (Native libass & FFmpeg)",
   "author": "AnimeRich / KaranlikPasa",
   "license": "MIT",
@@ -34,6 +34,13 @@
       {
         "from": "native/bin",
         "to": "native",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "native/ffmpeg",
+        "to": "ffmpeg",
         "filter": [
           "**/*"
         ]

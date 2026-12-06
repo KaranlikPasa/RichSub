@@ -54,6 +54,7 @@ export class LibassBridge {
     this.buffer = Buffer.alloc(0);
     const proc = spawn(this.binPath, [], {
       stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
     });
     this.proc = proc;
 

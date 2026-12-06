@@ -100,6 +100,17 @@ const api = {
     ipcRenderer.invoke('media:prepareVideo', filePath),
   extractKeyframes: (filePath: string): Promise<number[]> =>
     ipcRenderer.invoke('media:extractKeyframes', filePath),
+  extractAudioPcm: (
+    filePath: string
+  ): Promise<{ pcmPath: string; sampleRate: number; durationMs: number; totalSamples: number }> =>
+    ipcRenderer.invoke('media:extractAudio', filePath),
+  readAudioSlice: (
+    pcmPath: string,
+    startMs: number,
+    endMs: number,
+    sampleRate?: number
+  ): Promise<{ startMs: number; sampleRate: number; samples: Int16Array }> =>
+    ipcRenderer.invoke('media:readAudioSlice', pcmPath, startMs, endMs, sampleRate),
   onMediaProgress: (cb: (data: { percent: number; stage: string }) => void) => {
     const listener = (_evt: Electron.IpcRendererEvent, data: { percent: number; stage: string }) => cb(data);
     ipcRenderer.on('media:progress', listener);

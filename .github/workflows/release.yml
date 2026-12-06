@@ -147,15 +147,16 @@ jobs:
       - name: Create / Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.2.3' }}
-          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.2.3' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.0' }}
+          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.0' }}
           body: |
-            ## RichSub — Modern ASS/SSA Altyazı Editörü
+            ## RichSub v0.3.0 — Ses Spektrumu, Video Üstünde Konumlandırma & Satır İçi Stil
 
-            ### Yenilikler (`v0.2.3`)
-            - **RichPanel Boyut Ayarı**: `%45 – %180` boyut kaydırıcısı, tek tık hazır boyutlar (`Küçük / Normal / Büyük / Dev`), canlı önizleme ve `PlayRes` çözünürlüğüne otomatik ölçekleme.
-            - **Windows Dahili FFmpeg & FFprobe**: Ek FFmpeg kurulumu gerekmeden MKV, video, gömülü altyazı ve font desteği.
-            - **Resmi RichSub Discord RPC**: `RichSub` başlığı ve logosuyla yerleşik Discord Rich Presence (`DC`).
+            ### Yenilikler (`v0.3.0`)
+            - **Aegisub Tarzı Ses Spektrum & Dalga Paneli**: Gerçek zamanlı Icy Blue FFT spektrogram + dalga formu, sol tık başlangıç / sağ tık bitiş sürükleme, keyframe yakalama, seçimi/öncesini/sonrasını dinleme, `-0.1s` / `+0.35s` lead-in/out ve yakınlaştırma.
+            - **Video Üstünde Tıklayarak Konumlandırma (`\pos`)**: Aktif satırı doğrudan videonun istediğin yerine tıklayıp sürükleyerek taşıma (`\pos(x,y)` canlı önizleme + koordinat göstergesi + tek tık sıfırlama).
+            - **Satıra Özel Font, Boyut ve Renk Çubuğu**: `B / I / U / S`, `fn` (satıra özel `\fn` font & `\fs` boyut seçici) ve 4 hızlı renk seçici (`1c` yazı, `2c` ikincil, `3c` kontur, `4c` gölge).
+            - **Windows Dahili FFmpeg & Resmi RichSub Discord RPC (`DC`)**: Ek kurulum gerektirmeden tam çalışma.
 
             ### İndirmeler
             - **Windows (Kurulum — FFmpeg Dahil)**: `RichSub-Setup-*.exe`

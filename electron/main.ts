@@ -8,11 +8,13 @@ import { randomBytes } from 'node:crypto';
 import { DiscordRpcManager, DiscordRpcSettings } from './discordRpc';
 import { LibassBridge } from './libassBridge';
 import {
+  extractAudioPcm,
   extractEmbeddedFonts,
   extractKeyframes,
   extractSubtitleTrack,
   prepareVideoForPlayback,
   probeMedia,
+  readAudioPcmSlice,
 } from './mediaEngine';
 
 let mainWindow: BrowserWindow | null = null;
@@ -506,6 +508,14 @@ function registerIpc(): void {
 
   ipcMain.handle('media:extractKeyframes', async (_evt, filePath: string) => {
     return extractKeyframes(filePath);
+  });
+
+  ipcMain.handle('media:extractAudio', async (_evt, filePath: string) => {
+    return extractAudioPcm(filePath);
+  });
+
+  ipcMain.handle('media:readAudioSlice', async (_evt, pcmPath: string, startMs: number, endMs: number, sampleRate?: number) => {
+    return readAudioPcmSlice(pcmPath, startMs, endMs, sampleRate);
   });
 
   ipcMain.handle('ass:available', () => {

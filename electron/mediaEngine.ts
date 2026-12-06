@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -350,4 +350,113 @@ export async function extractKeyframes(filePath: string): Promise<number[]> {
   }
   keyframes.sort((a, b) => a - b);
   return keyframes;
+}
+
+export const AUDIO_PCM_SAMPLE_RATE = 16000;
+
+export interface AudioPcmInfo {
+  pcmPath: string;
+  sampleRate: number;
+  durationMs: number;
+  totalSamples: number;
+}
+
+/**
+ * Extracts a fast, compact 16kHz mono s16le PCM cache file for real-time spectrogram & waveform rendering.
+ */
+export async function extractAudioPcm(filePath: string): Promise<AudioPcmInfo> {
+  const stat = statSync(filePath);
+  const hash = createHash('sha1').update(`${filePath}:${stat.size}:${stat.mtimeMs}`).digest('hex').slice(0, 16);
+  const audioDir = path.join(getCacheDir(), 'audio');
+  mkdirSync(audioDir, { recursive: true });
+  const pcmPath = path.join(audioDir, `${hash}.pcm`);
+
+  if (!existsSync(pcmPath) || statSync(pcmPath).size < 32) {
+    const tmpPath = `${pcmPath}.part`;
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(
+        resolveFfmpegBin('ffmpeg'),
+        [
+          '-y',
+          '-v', 'error',
+          '-i', filePath,
+          '-vn',
+          '-ac', '1',
+          '-ar', String(AUDIO_PCM_SAMPLE_RATE),
+          '-f', 's16le',
+          '-acodec', 'pcm_s16le',
+          tmpPath,
+        ],
+        { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true }
+      );
+      let errStr = '';
+      child.stderr.on('data', (c) => (errStr += c.toString('utf8')));
+      child.on('error', reject);
+      child.on('close', (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(`Ses çıkarılamadı (${code}): ${errStr}`));
+      });
+    });
+
+    if (existsSync(pcmPath)) {
+      try {
+        unlinkSync(pcmPath);
+      } catch {
+        // ignore
+      }
+    }
+    renameSync(tmpPath, pcmPath);
+  }
+
+  const bytes = statSync(pcmPath).size;
+  const totalSamples = Math.floor(bytes / 2);
+  const durationMs = Math.round((totalSamples / AUDIO_PCM_SAMPLE_RATE) * 1000);
+  return {
+    pcmPath,
+    sampleRate: AUDIO_PCM_SAMPLE_RATE,
+    durationMs,
+    totalSamples,
+  };
+}
+
+/**
+ * Reads an exact Int16 PCM window [startMs, endMs] from the cached PCM file (<0.5ms).
+ */
+export function readAudioPcmSlice(
+  pcmPath: string,
+  startMs: number,
+  endMs: number,
+  sampleRate = AUDIO_PCM_SAMPLE_RATE
+): { startMs: number; sampleRate: number; samples: Int16Array } {
+  if (!pcmPath || !existsSync(pcmPath)) {
+    return { startMs: Math.max(0, startMs), sampleRate, samples: new Int16Array(0) };
+  }
+  const fileBytes = statSync(pcmPath).size;
+  const totalSamples = Math.floor(fileBytes / 2);
+
+  const startSample = Math.max(0, Math.min(totalSamples, Math.floor((Math.max(0, startMs) / 1000) * sampleRate)));
+  const endSample = Math.max(startSample, Math.min(totalSamples, Math.ceil((Math.max(0, endMs) / 1000) * sampleRate)));
+  // Cap single read to 40 seconds max (640k samples = 1.28MB) to stay instantaneous
+  const count = Math.min(endSample - startSample, sampleRate * 40);
+  if (count <= 0) {
+    return { startMs: Math.round((startSample / sampleRate) * 1000), sampleRate, samples: new Int16Array(0) };
+  }
+
+  const buf = Buffer.allocUnsafe(count * 2);
+  const fd = openSync(pcmPath, 'r');
+  try {
+    readSync(fd, buf, 0, count * 2, startSample * 2);
+  } finally {
+    closeSync(fd);
+  }
+
+  const samples = new Int16Array(count);
+  for (let i = 0; i < count; i++) {
+    samples[i] = buf.readInt16LE(i * 2);
+  }
+  return {
+    startMs: Math.round((startSample / sampleRate) * 1000),
+    sampleRate,
+    samples,
+  };
 }

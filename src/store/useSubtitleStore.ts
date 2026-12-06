@@ -44,9 +44,11 @@ interface SubtitleStoreState {
   // UI Prefs
   hideTagsInGrid: boolean;
   syncVideoOnSelect: boolean;
+  showAudioPanel: boolean;
+  posToolActive: boolean;
   searchFilter: string;
 
-  // Video State
+  // Video & Audio State
   videoPath: string | null;
   videoStreamUrl: string | null;
   videoWidth: number;
@@ -55,10 +57,14 @@ interface SubtitleStoreState {
   fpsString: string;
   durationMs: number;
   keyframes: number[];
+  audioPcmPath: string | null;
+  audioSampleRate: number;
+  audioLoading: boolean;
   currentTimeMs: number;
   isPlaying: boolean;
   videoLoading: { active: boolean; percent: number; stage: string };
   seekRequest: { timeMs: number; seq: number } | null;
+  playRangeRequest: { startMs: number; endMs: number; seq: number } | null;
 
   // Toast / Status message
   toast: string | null;
@@ -102,9 +108,11 @@ interface SubtitleStoreState {
   // UI Prefs
   setHideTagsInGrid: (hide: boolean) => void;
   setSyncVideoOnSelect: (sync: boolean) => void;
+  setShowAudioPanel: (show: boolean) => void;
+  setPosToolActive: (active: boolean) => void;
   setSearchFilter: (q: string) => void;
 
-  // Video Actions
+  // Video & Audio Actions
   setVideoLoading: (active: boolean, percent?: number, stage?: string) => void;
   setVideoLoaded: (info: {
     videoPath: string;
@@ -117,9 +125,12 @@ interface SubtitleStoreState {
   }) => void;
   clearVideo: () => void;
   setKeyframes: (kf: number[]) => void;
+  setAudioLoading: (loading: boolean) => void;
+  setAudioPcm: (pcmPath: string | null, sampleRate?: number) => void;
   setCurrentTimeMs: (ms: number) => void;
   setIsPlaying: (playing: boolean) => void;
   requestSeek: (timeMs: number) => void;
+  requestPlayRange: (startMs: number, endMs: number) => void;
 }
 
 const MAX_UNDO = 60;
@@ -175,6 +186,8 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
 
     hideTagsInGrid: true,
     syncVideoOnSelect: false,
+    showAudioPanel: true,
+    posToolActive: true,
     searchFilter: '',
 
     videoPath: null,
@@ -185,10 +198,14 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
     fpsString: '23.976',
     durationMs: 0,
     keyframes: [],
+    audioPcmPath: null,
+    audioSampleRate: 16000,
+    audioLoading: false,
     currentTimeMs: 0,
     isPlaying: false,
     videoLoading: { active: false, percent: 0, stage: '' },
     seekRequest: null,
+    playRangeRequest: null,
 
     toast: null,
 
@@ -685,6 +702,8 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
 
     setHideTagsInGrid: (hide) => set({ hideTagsInGrid: hide }),
     setSyncVideoOnSelect: (sync) => set({ syncVideoOnSelect: sync }),
+    setShowAudioPanel: (show) => set({ showAudioPanel: show }),
+    setPosToolActive: (active) => set({ posToolActive: active }),
     setSearchFilter: (q) => set({ searchFilter: q }),
 
     setVideoLoading: (active, percent = 0, stage = '') =>
@@ -700,6 +719,8 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
         fpsString: info.fpsString,
         durationMs: info.durationMs,
         keyframes: [],
+        audioPcmPath: null,
+        audioLoading: true,
         currentTimeMs: 0,
         isPlaying: false,
         videoLoading: { active: false, percent: 100, stage: '' },
@@ -710,6 +731,8 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
         videoPath: null,
         videoStreamUrl: null,
         keyframes: [],
+        audioPcmPath: null,
+        audioLoading: false,
         durationMs: 0,
         currentTimeMs: 0,
         isPlaying: false,
@@ -718,12 +741,24 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
       })),
 
     setKeyframes: (kf) => set({ keyframes: kf }),
+    setAudioLoading: (loading) => set({ audioLoading: loading }),
+    setAudioPcm: (pcmPath, sampleRate = 16000) =>
+      set({ audioPcmPath: pcmPath, audioSampleRate: sampleRate, audioLoading: false }),
     setCurrentTimeMs: (ms) => set({ currentTimeMs: ms }),
     setIsPlaying: (playing) => set({ isPlaying: playing }),
     requestSeek: (timeMs) =>
       set((s) => ({
         currentTimeMs: Math.max(0, timeMs),
         seekRequest: { timeMs: Math.max(0, timeMs), seq: (s.seekRequest?.seq ?? 0) + 1 },
+      })),
+    requestPlayRange: (startMs, endMs) =>
+      set((s) => ({
+        currentTimeMs: Math.max(0, startMs),
+        playRangeRequest: {
+          startMs: Math.max(0, startMs),
+          endMs: Math.max(startMs + 50, endMs),
+          seq: (s.playRangeRequest?.seq ?? 0) + 1,
+        },
       })),
   };
 });

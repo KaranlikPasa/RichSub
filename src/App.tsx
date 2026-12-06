@@ -25,6 +25,8 @@ export const App: React.FC = () => {
   const setVideoLoading = useSubtitleStore((s) => s.setVideoLoading);
   const setVideoLoaded = useSubtitleStore((s) => s.setVideoLoaded);
   const setKeyframes = useSubtitleStore((s) => s.setKeyframes);
+  const setAudioLoading = useSubtitleStore((s) => s.setAudioLoading);
+  const setAudioPcm = useSubtitleStore((s) => s.setAudioPcm);
   const setToast = useSubtitleStore((s) => s.setToast);
   const toast = useSubtitleStore((s) => s.toast);
   const dirty = useSubtitleStore((s) => s.dirty);
@@ -130,7 +132,7 @@ export const App: React.FC = () => {
           })`
         );
 
-        // Extract keyframes in background without blocking playback
+        // Extract keyframes & mono PCM spectrogram cache in background without blocking playback
         window.richsub
           .extractKeyframes(filePath)
           .then((kfs) => {
@@ -139,12 +141,28 @@ export const App: React.FC = () => {
             }
           })
           .catch(() => {});
+
+        if (res.probe.hasAudio && window.richsub.extractAudioPcm) {
+          setAudioLoading(true);
+          window.richsub
+            .extractAudioPcm(filePath)
+            .then((audioInfo) => {
+              if (useSubtitleStore.getState().videoPath === filePath) {
+                setAudioPcm(audioInfo.pcmPath, audioInfo.sampleRate);
+              }
+            })
+            .catch(() => {
+              setAudioLoading(false);
+            });
+        } else {
+          setAudioLoading(false);
+        }
       } catch (err) {
         setVideoLoading(false);
         setToast(`Video açılamadı: ${(err as Error).message}`);
       }
     },
-    [setVideoLoading, setVideoLoaded, setKeyframes, setToast]
+    [setVideoLoading, setVideoLoaded, setKeyframes, setAudioLoading, setAudioPcm, setToast]
   );
 
   const openSubtitleFromPath = useCallback(

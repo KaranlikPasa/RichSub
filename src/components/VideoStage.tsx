@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
+  Crosshair,
   Film,
   KeyRound,
   Pause,
   Play,
+  RotateCcw,
   SkipBack,
   SkipForward,
   Sparkles,
@@ -14,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { serializeAss } from '../core/assParser';
+import { getLinePos, removeLinePos, setLinePos } from '../core/assTagEditor';
 import { formatAssTime, msToFrame } from '../core/timeUtils';
 import { useSubtitleStore } from '../store/useSubtitleStore';
 
@@ -37,18 +40,24 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
   const isPlaying = useSubtitleStore((s) => s.isPlaying);
   const videoLoading = useSubtitleStore((s) => s.videoLoading);
   const seekRequest = useSubtitleStore((s) => s.seekRequest);
+  const playRangeRequest = useSubtitleStore((s) => s.playRangeRequest);
+  const posToolActive = useSubtitleStore((s) => s.posToolActive);
 
   const setCurrentTimeMs = useSubtitleStore((s) => s.setCurrentTimeMs);
   const setIsPlaying = useSubtitleStore((s) => s.setIsPlaying);
+  const setPosToolActive = useSubtitleStore((s) => s.setPosToolActive);
   const requestSeek = useSubtitleStore((s) => s.requestSeek);
   const updateLine = useSubtitleStore((s) => s.updateLine);
   const clearVideo = useSubtitleStore((s) => s.clearVideo);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageBoxRef = useRef<HTMLDivElement | null>(null);
   const renderInFlightRef = useRef(false);
   const pendingRenderRef = useRef<{ timeMs: number; force: boolean } | null>(null);
   const assReadyRef = useRef(false);
+  const playStopAtMsRef = useRef<number | null>(null);
+  const draggingPosRef = useRef(false);
 
   const [assAvailable, setAssAvailable] = useState(true);
   const [muted, setMuted] = useState(false);
@@ -56,6 +65,9 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
   const [playbackRate, setPlaybackRate] = useState(1);
 
   const activeLine = doc.events[activeIndex] ?? null;
+  const scriptResX = Number(doc.scriptInfo['PlayResX']) || videoWidth || 1920;
+  const scriptResY = Number(doc.scriptInfo['PlayResY']) || videoHeight || 1080;
+  const activePos = useMemo(() => (activeLine ? getLinePos(activeLine.text) : null), [activeLine?.text]);
 
   // Target libass render resolution (capped nicely to 1280x720 for ultra-fast 1-2ms IPC compositing while keeping exact aspect ratio)
   const renderSize = useMemo(() => {
@@ -153,12 +165,84 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
   // Handle external seek requests
   useEffect(() => {
     if (!seekRequest) return;
+    playStopAtMsRef.current = null;
     const v = videoRef.current;
     if (v && videoStreamUrl) {
       v.currentTime = seekRequest.timeMs / 1000;
     }
     drawSubtitleAt(seekRequest.timeMs, true);
   }, [seekRequest, videoStreamUrl, drawSubtitleAt]);
+
+  // Handle exact range playback requests from AudioTimeline (e.g., Play Selection / Before / After)
+  useEffect(() => {
+    if (!playRangeRequest) return;
+    playStopAtMsRef.current = playRangeRequest.endMs;
+    const v = videoRef.current;
+    if (v && videoStreamUrl) {
+      v.currentTime = playRangeRequest.startMs / 1000;
+      v.play().catch(() => {});
+      setIsPlaying(true);
+    } else {
+      setCurrentTimeMs(playRangeRequest.startMs);
+      setIsPlaying(true);
+    }
+    drawSubtitleAt(playRangeRequest.startMs, true);
+  }, [playRangeRequest, videoStreamUrl, setIsPlaying, setCurrentTimeMs, drawSubtitleAt]);
+
+  // Stop playback precisely when playRangeRequest endMs is reached
+  useEffect(() => {
+    const stopAt = playStopAtMsRef.current;
+    if (stopAt === null || !isPlaying) return;
+    if (currentTimeMs >= stopAt) {
+      playStopAtMsRef.current = null;
+      const v = videoRef.current;
+      if (v && !v.paused) v.pause();
+      setIsPlaying(false);
+    }
+  }, [currentTimeMs, isPlaying, setIsPlaying]);
+
+  // Direct click / drag positioning on video stage (\pos(x,y))
+  const applyPosFromPointer = useCallback(
+    (clientX: number, clientY: number, pushUndo: boolean) => {
+      const box = stageBoxRef.current;
+      const curLine = useSubtitleStore.getState().doc.events[useSubtitleStore.getState().activeIndex];
+      if (!box || !curLine) return;
+      const rect = box.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const normX = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const normY = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+      const x = Math.round(normX * scriptResX);
+      const y = Math.round(normY * scriptResY);
+
+      const nextText = setLinePos(curLine.text, x, y);
+      updateLine(useSubtitleStore.getState().activeIndex, { text: nextText }, pushUndo);
+
+      // Ensure preview time is inside this line so user sees the moved subtitle immediately
+      const st = useSubtitleStore.getState();
+      if (st.currentTimeMs < curLine.startMs || st.currentTimeMs > curLine.endMs) {
+        const mid = Math.round((curLine.startMs + curLine.endMs) / 2);
+        requestSeek(mid);
+      }
+    },
+    [scriptResX, scriptResY, updateLine, requestSeek]
+  );
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      if (!draggingPosRef.current) return;
+      applyPosFromPointer(e.clientX, e.clientY, false);
+    };
+    const onUp = () => {
+      draggingPosRef.current = false;
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [applyPosFromPointer]);
 
   // Frame-accurate subtitle loop synced to HTML5 <video> via requestVideoFrameCallback
   useEffect(() => {
@@ -282,7 +366,12 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
     const onCmd = (e: Event) => {
       const detail = (e as CustomEvent<string>).detail;
       if (detail === 'toggle-play') togglePlay();
-      else if (detail === 'frame-prev') stepFrame(-1);
+      else if (detail === 'pause') {
+        playStopAtMsRef.current = null;
+        const v = videoRef.current;
+        if (v && !v.paused) v.pause();
+        setIsPlaying(false);
+      } else if (detail === 'frame-prev') stepFrame(-1);
       else if (detail === 'frame-next') stepFrame(1);
       else if (detail === 'kf-prev') jumpKeyframe(-1);
       else if (detail === 'kf-next') jumpKeyframe(1);
@@ -309,16 +398,25 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
       {/* Video / Dummy Stage */}
       <div className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden p-2">
         <div
+          ref={stageBoxRef}
+          onMouseDown={(e) => {
+            if (!posToolActive || e.button !== 0) return;
+            // Don't trigger if clicking floating toolbar buttons inside stage
+            if ((e.target as HTMLElement).closest('button')) return;
+            e.preventDefault();
+            draggingPosRef.current = true;
+            applyPosFromPointer(e.clientX, e.clientY, true);
+          }}
           className={`relative max-w-full max-h-full flex items-center justify-center rounded-md overflow-hidden border border-[#2b2140]/80 shadow-2xl ${
             videoStreamUrl ? 'bg-black' : 'rs-checkerboard'
-          }`}
+          } ${posToolActive ? 'cursor-crosshair' : ''}`}
           style={{ aspectRatio: `${renderSize.w} / ${renderSize.h}`, height: '100%' }}
         >
           {videoStreamUrl ? (
             <video
               ref={videoRef}
               src={videoStreamUrl}
-              className="w-full h-full object-contain block"
+              className="w-full h-full object-contain block pointer-events-none"
               playsInline
               onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}
@@ -352,6 +450,52 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
             height={renderSize.h}
             className="absolute inset-0 w-full h-full pointer-events-none"
           />
+
+          {/* Visual \pos(x,y) Crosshair Anchor */}
+          {posToolActive && activePos && (
+            <div
+              className="absolute pointer-events-none z-10"
+              style={{
+                left: `${(activePos.x / scriptResX) * 100}%`,
+                top: `${(activePos.y / scriptResY) * 100}%`,
+              }}
+            >
+              <div className="relative -translate-x-1/2 -translate-y-1/2">
+                <div className="w-6 h-[1.5px] bg-[#f472b6] absolute top-1/2 -left-3 -translate-y-1/2 shadow" />
+                <div className="h-6 w-[1.5px] bg-[#f472b6] absolute left-1/2 -top-3 -translate-x-1/2 shadow" />
+                <div className="w-3 h-3 rounded-full border-2 border-[#f472b6] bg-[#8b5cf6]/60 shadow" />
+                <div className="absolute left-3.5 -top-4 px-1.5 py-0.5 rounded bg-[#0d0914]/90 border border-[#f472b6]/60 text-[10px] font-mono-code text-[#fbcfe8] whitespace-nowrap">
+                  {activePos.x}, {activePos.y}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Top-left Visual Position Tool Pill */}
+          <div className="absolute top-2 left-2 flex items-center gap-1 z-10">
+            <button
+              onClick={() => setPosToolActive(!posToolActive)}
+              title="Video üstüne tıklayarak veya sürükleyerek altyazının yerini (\pos) değiştir"
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium border transition cursor-pointer backdrop-blur-sm ${
+                posToolActive
+                  ? 'bg-[#8b5cf6]/85 border-[#c4b5fd]/60 text-white shadow'
+                  : 'bg-black/60 hover:bg-[#1f1733]/90 border-white/15 text-white/75'
+              }`}
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              Konum (\pos)
+            </button>
+            {activeLine && activePos && (
+              <button
+                onClick={() => updateLine(activeIndex, { text: removeLinePos(activeLine.text) }, true)}
+                title="Bu satırın \pos konumunu sıfırla"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-black/65 hover:bg-rose-500/80 text-white/85 border border-white/15 text-[10px] transition cursor-pointer backdrop-blur-sm"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Sıfırla
+              </button>
+            )}
+          </div>
 
           {/* Top-right Video Badge / Close */}
           <div className="absolute top-2 right-2 flex items-center gap-1.5">

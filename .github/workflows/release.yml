@@ -147,14 +147,14 @@ jobs:
       - name: Create / Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.2.2' }}
-          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.2.2' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.2.3' }}
+          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.2.3' }}
           body: |
             ## RichSub — Modern ASS/SSA Altyazı Editörü
 
-            ### Yenilikler (`v0.2.2`)
-            - **Windows Dahili FFmpeg & FFprobe**: `ffmpeg.exe` ve `ffprobe.exe` artık Windows paketine gömülü gelir — ek FFmpeg kurulumu gerekmeden MKV, video, gömülü altyazı ve font çıkarma doğrudan çalışır.
-            - **Temiz Arka Plan Çalıştırma**: Windows'ta FFmpeg/libass çağrılarında siyah konsol penceresi açılması engellendi (`windowsHide: true`).
+            ### Yenilikler (`v0.2.3`)
+            - **RichPanel Boyut Ayarı**: `%45 – %180` boyut kaydırıcısı, tek tık hazır boyutlar (`Küçük / Normal / Büyük / Dev`), canlı önizleme ve `PlayRes` çözünürlüğüne otomatik ölçekleme.
+            - **Windows Dahili FFmpeg & FFprobe**: Ek FFmpeg kurulumu gerekmeden MKV, video, gömülü altyazı ve font desteği.
             - **Resmi RichSub Discord RPC**: `RichSub` başlığı ve logosuyla yerleşik Discord Rich Presence (`DC`).
 
             ### İndirmeler

@@ -545,7 +545,8 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
         const past = pushHistory(state, true);
         const hasStyle = state.doc.styles.some((s) => s.name === 'richpanel');
         const styles = hasStyle ? state.doc.styles : [...state.doc.styles, { ...RICHPANEL_STYLE }];
-        const panelLines = buildRichPanelLines(cfg);
+        const playResY = Number(state.doc.scriptInfo['PlayResY']) || 1080;
+        const panelLines = buildRichPanelLines(cfg, playResY);
         // Remove existing RichPanel* lines if re-injecting so there are no duplicates
         const filtered = state.doc.events.filter((e) => !e.actor.startsWith('RichPanel'));
         const events = [...panelLines, ...filtered];

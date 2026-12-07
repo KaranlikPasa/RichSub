@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Film, Upload } from 'lucide-react';
 import type { MediaProbeInfo, SubtitleStreamInfo } from '../electron/preload';
-import { parseAss, serializeAss } from './core/assParser';
+import { parseAss, parseLinesFromClipboard, serializeAss, serializeLinesForClipboard } from './core/assParser';
 import { parseSrtToAss, serializeAssToSrt } from './core/srtConverter';
 import { EditPanel } from './components/EditPanel';
 import { StatusBar } from './components/StatusBar';
@@ -354,7 +354,62 @@ export const App: React.FC = () => {
       }
       if (ctrl && e.key.toLowerCase() === 'n') {
         e.preventDefault();
-        handleNewDocument();
+        if (e.shiftKey) {
+          window.richsub?.openNewWindow?.();
+        } else {
+          handleNewDocument();
+        }
+        return;
+      }
+      if (ctrl && e.code === 'Space') {
+        e.preventDefault();
+        const st = useSubtitleStore.getState();
+        const active = st.doc.events[st.activeIndex];
+        if (active) st.requestPlayRange(active.startMs, active.endMs);
+        return;
+      }
+      if (ctrl && !inInput && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        const st = useSubtitleStore.getState();
+        const selected = st.doc.events.filter((ev) => st.selectedIds.has(ev.id));
+        if (selected.length > 0) {
+          const text = serializeLinesForClipboard(selected);
+          (window.richsub?.writeClipboardText
+            ? window.richsub.writeClipboardText(text)
+            : navigator.clipboard.writeText(text)
+          ).then(() => st.setToast(`${selected.length} satır kopyalandı`));
+        }
+        return;
+      }
+      if (ctrl && !inInput && e.key.toLowerCase() === 'x') {
+        e.preventDefault();
+        const st = useSubtitleStore.getState();
+        const selected = st.doc.events.filter((ev) => st.selectedIds.has(ev.id));
+        if (selected.length > 0) {
+          const text = serializeLinesForClipboard(selected);
+          (window.richsub?.writeClipboardText
+            ? window.richsub.writeClipboardText(text)
+            : navigator.clipboard.writeText(text)
+          ).then(() => {
+            st.deleteSelected();
+            st.setToast(`${selected.length} satır kesildi`);
+          });
+        }
+        return;
+      }
+      if (ctrl && !inInput && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        const st = useSubtitleStore.getState();
+        (window.richsub?.readClipboardText
+          ? window.richsub.readClipboardText()
+          : navigator.clipboard.readText()
+        ).then((raw) => {
+          const parsed = parseLinesFromClipboard(raw, st.doc.styles[0]?.name || 'Default');
+          if (parsed.length > 0) {
+            st.pasteLinesAfter(st.activeIndex, parsed);
+            st.setToast(`${parsed.length} satır yapıştırıldı`);
+          }
+        });
         return;
       }
       if (ctrl && e.key.toLowerCase() === 'q') {
@@ -552,6 +607,7 @@ export const App: React.FC = () => {
           openSubtitleFromPath(fp, false);
         }}
         onOpenVideo={handleOpenVideoDialog}
+        onNewWindow={() => window.richsub?.openNewWindow?.()}
         onSave={() => handleSave(false, 'ass')}
         onSaveAsAss={() => handleSave(true, 'ass')}
         onExportSrt={() => handleSave(true, 'srt')}

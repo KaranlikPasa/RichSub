@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Palette, Plus, Sparkles, Star, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Copy, Eye, Palette, Plus, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { AssStyle, createDefaultStyle } from '../../core/assParser';
 import { RECOMMENDED_SUBTITLE_FONTS, RICHSUB_STYLE_PRESETS } from '../../core/presets';
 import { assColorToHex, hexToAssColor } from '../../core/timeUtils';
@@ -13,9 +13,11 @@ const ALIGN_GRID = [7, 8, 9, 4, 5, 6, 1, 2, 3];
 
 export const StyleManagerModal: React.FC<StyleManagerModalProps> = ({ onClose }) => {
   const storeStyles = useSubtitleStore((s) => s.doc.styles);
+  const previewStyles = useSubtitleStore((s) => s.previewStyles);
   const updateStyles = useSubtitleStore((s) => s.updateStyles);
   const setToast = useSubtitleStore((s) => s.setToast);
 
+  const initialStylesRef = useRef<AssStyle[]>(storeStyles.map((s) => ({ ...s })));
   const [styles, setStyles] = useState<AssStyle[]>(() => storeStyles.map((s) => ({ ...s })));
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [tab, setTab] = useState<'script' | 'gallery'>('script');
@@ -26,6 +28,16 @@ export const StyleManagerModal: React.FC<StyleManagerModalProps> = ({ onClose })
       if (fonts && fonts.length > 0) setSystemFonts(fonts);
     }).catch(() => {});
   }, []);
+
+  // Live real-time video preview via libass on every style edit!
+  useEffect(() => {
+    previewStyles(styles);
+  }, [styles, previewStyles]);
+
+  const handleCancel = () => {
+    previewStyles(initialStylesRef.current);
+    onClose();
+  };
 
   const current = styles[selectedIdx];
 
@@ -99,7 +111,7 @@ export const StyleManagerModal: React.FC<StyleManagerModalProps> = ({ onClose })
   };
 
   const handleSave = () => {
-    updateStyles(styles);
+    updateStyles(styles, initialStylesRef.current);
     setToast('Stiller kaydedildi');
     onClose();
   };
@@ -109,15 +121,19 @@ export const StyleManagerModal: React.FC<StyleManagerModalProps> = ({ onClose })
   const backCol = current ? assColorToHex(current.backColour) : { hex: '#000000', alpha: 120 };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-4xl rounded-xl bg-[#150f22] border border-[#342652] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+    <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-end p-3">
+      <div className="pointer-events-auto w-[54%] min-w-[540px] max-w-[780px] rounded-xl bg-[#150f22]/96 border border-[#3e2d63] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] backdrop-blur-md">
         {/* Header */}
         <div className="px-4 py-3 bg-[#1c142e] border-b border-[#2d2244] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <div className="flex items-center gap-2">
               <Palette className="w-4 h-4 text-[#a78bfa]" />
               <h2 className="text-sm font-semibold text-white">Yazı Stilleri</h2>
             </div>
+
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-medium">
+              <Eye className="w-3 h-3" /> Video Üstünde Canlı
+            </span>
 
             <div className="flex items-center rounded-md bg-[#110c1c] border border-[#2b2140] p-0.5 text-xs">
               <button
@@ -135,12 +151,12 @@ export const StyleManagerModal: React.FC<StyleManagerModalProps> = ({ onClose })
                 }`}
               >
                 <Sparkles className="w-3 h-3 text-[#f472b6]" />
-                RichSub Stil Galerisi ({RICHSUB_STYLE_PRESETS.length})
+                Stil Galerisi ({RICHSUB_STYLE_PRESETS.length})
               </button>
             </div>
           </div>
 
-          <button onClick={onClose} className="text-[#9b8eb3] hover:text-white cursor-pointer">
+          <button onClick={handleCancel} className="text-[#9b8eb3] hover:text-white cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -495,7 +511,7 @@ export const StyleManagerModal: React.FC<StyleManagerModalProps> = ({ onClose })
         {/* Footer */}
         <div className="px-4 py-3 bg-[#110c1b] border-t border-[#261d38] flex justify-end gap-2">
           <button
-            onClick={onClose}
+            onClick={handleCancel}
             className="px-3 py-1.5 rounded-md bg-[#1e172f] hover:bg-[#2a2042] text-[#c7bce0] text-xs cursor-pointer"
           >
             İptal

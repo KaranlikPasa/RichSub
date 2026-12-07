@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, IpcMainEvent, IpcMainInvokeEvent, Menu } from 'electron';
 import { execFile } from 'node:child_process';
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -17,14 +17,18 @@ import {
   readAudioPcmSlice,
 } from './mediaEngine';
 
-let mainWindow: BrowserWindow | null = null;
-let libass: LibassBridge | null = null;
+interface WindowContext {
+  win: BrowserWindow;
+  libass: LibassBridge;
+  dirty: boolean;
+  fileName: string;
+  allowClose: boolean;
+}
+
+const windowContexts = new Map<number, WindowContext>(); // webContents.id -> WindowContext
 let discordRpc: DiscordRpcManager | null = null;
 let mediaServer: http.Server | null = null;
 let mediaServerPort = 0;
-let isDocumentDirty = false;
-let currentDocumentName = 'Yeni Altyazı.ass';
-let allowCloseWithoutPrompt = false;
 const isSmokeTest = process.argv.includes('--smoke-test');
 const mediaToken = randomBytes(16).toString('hex');
 const registeredMediaFiles = new Map<string, string>(); // id -> absolute path
@@ -53,6 +57,10 @@ process.on('uncaughtException', (err) => {
 process.on('unhandledRejection', (reason) => {
   logFatalError('unhandledRejection', reason);
 });
+
+function getCtx(evt: IpcMainEvent | IpcMainInvokeEvent): WindowContext | undefined {
+  return windowContexts.get(evt.sender.id);
+}
 
 function getRichSubDataDir(): string {
   const dir = app.getPath('userData');
@@ -163,7 +171,7 @@ function registerMediaUrl(filePath: string): string {
   return `http://127.0.0.1:${mediaServerPort}/media/${id}?token=${mediaToken}`;
 }
 
-function createWindow(): void {
+function createWindow(): BrowserWindow {
   Menu.setApplicationMenu(null);
 
   const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
@@ -171,11 +179,22 @@ function createWindow(): void {
   const localIcon = path.join(appRoot, 'build', iconFile);
   const iconPath = existsSync(packagedIcon) ? packagedIcon : localIcon;
 
-  mainWindow = new BrowserWindow({
+  // Offset cascaded windows slightly when opening a second RichSub window
+  const existing = BrowserWindow.getFocusedWindow();
+  let x: number | undefined;
+  let y: number | undefined;
+  if (existing && !existing.isMaximized()) {
+    const [ex, ey] = existing.getPosition();
+    x = ex + 36;
+    y = ey + 36;
+  }
+
+  const win = new BrowserWindow({
     width: 1520,
     height: 940,
-    minWidth: 1080,
-    minHeight: 680,
+    minWidth: 960,
+    minHeight: 640,
+    ...(x !== undefined && y !== undefined ? { x, y } : {}),
     show: !isSmokeTest,
     backgroundColor: '#0d0914',
     title: 'RichSub',
@@ -188,7 +207,17 @@ function createWindow(): void {
     },
   });
 
-  mainWindow.webContents.on('did-fail-load', (_evt, code, desc, url) => {
+  const ctx: WindowContext = {
+    win,
+    libass: new LibassBridge(appRoot, app.isPackaged),
+    dirty: false,
+    fileName: 'Yeni Altyazı.ass',
+    allowClose: false,
+  };
+  const wcId = win.webContents.id;
+  windowContexts.set(wcId, ctx);
+
+  win.webContents.on('did-fail-load', (_evt, code, desc, url) => {
     logFatalError('did-fail-load', `${code} ${desc} (${url})`);
     if (isSmokeTest) {
       app.exit(1);
@@ -196,9 +225,9 @@ function createWindow(): void {
   });
 
   if (isSmokeTest) {
-    mainWindow.webContents.once('did-finish-load', async () => {
+    win.webContents.once('did-finish-load', async () => {
       try {
-        const assOk = Boolean(libass?.isAvailable() && (await libass.init(640, 360)));
+        const assOk = Boolean(ctx.libass.isAvailable() && (await ctx.libass.init(640, 360)));
         console.log(`RICHSUB_SMOKE_OK ass=${assOk}`);
         app.exit(assOk ? 0 : 2);
       } catch (err) {
@@ -210,20 +239,24 @@ function createWindow(): void {
 
   const devUrl = process.env.RICHSUB_DEV_URL;
   if (devUrl) {
-    mainWindow.loadURL(devUrl);
+    win.loadURL(devUrl);
   } else {
-    mainWindow.loadFile(path.join(appRoot, 'dist', 'index.html'));
+    win.loadFile(path.join(appRoot, 'dist', 'index.html'));
   }
 
-  mainWindow.on('close', (event) => {
-    if (allowCloseWithoutPrompt || !isDocumentDirty) return;
+  win.on('focus', () => {
+    discordRpc?.setCurrentFile(ctx.fileName);
+  });
+
+  win.on('close', (event) => {
+    if (ctx.allowClose || !ctx.dirty) return;
     event.preventDefault();
 
     dialog
-      .showMessageBox(mainWindow!, {
+      .showMessageBox(win, {
         type: 'warning',
         title: 'Kaydedilmemiş Değişiklikler',
-        message: `"${currentDocumentName}" dosyasında kaydedilmemiş değişiklikler var.`,
+        message: `"${ctx.fileName}" dosyasında kaydedilmemiş değişiklikler var.`,
         detail: 'Kaydetmeden çıkmak istediğine emin misin?',
         buttons: ['Kaydet ve Çık', 'Kaydetmeden Çık', 'İptal'],
         defaultId: 0,
@@ -232,51 +265,71 @@ function createWindow(): void {
       })
       .then(({ response }) => {
         if (response === 0) {
-          // Ask renderer to save first, then confirm close
-          mainWindow?.webContents.send('app:requestSaveAndClose');
+          win.webContents.send('app:requestSaveAndClose');
         } else if (response === 1) {
-          allowCloseWithoutPrompt = true;
-          mainWindow?.close();
+          ctx.allowClose = true;
+          win.close();
         }
       })
       .catch(() => {});
   });
 
-  mainWindow.on('closed', () => {
-    mainWindow = null;
+  win.on('closed', () => {
+    ctx.libass.dispose();
+    windowContexts.delete(wcId);
   });
+
+  return win;
 }
 
 function registerIpc(): void {
-  ipcMain.on('app:setDirty', (_evt, dirty: boolean, fileName: string) => {
-    isDocumentDirty = Boolean(dirty);
-    currentDocumentName = fileName || 'Yeni Altyazı.ass';
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setTitle(`${isDocumentDirty ? '• ' : ''}${currentDocumentName} — RichSub`);
+  ipcMain.handle('window:new', () => {
+    createWindow();
+    return true;
+  });
+
+  ipcMain.handle('clipboard:readText', () => clipboard.readText());
+  ipcMain.handle('clipboard:writeText', (_evt, text: string) => {
+    clipboard.writeText(text);
+    return true;
+  });
+
+  ipcMain.on('app:setDirty', (evt, dirty: boolean, fileName: string) => {
+    const ctx = getCtx(evt);
+    if (!ctx) return;
+    ctx.dirty = Boolean(dirty);
+    ctx.fileName = fileName || 'Yeni Altyazı.ass';
+    if (!ctx.win.isDestroyed()) {
+      ctx.win.setTitle(`${ctx.dirty ? '• ' : ''}${ctx.fileName} — RichSub`);
     }
   });
 
-  ipcMain.on('app:confirmClose', () => {
-    allowCloseWithoutPrompt = true;
-    mainWindow?.close();
+  ipcMain.on('app:confirmClose', (evt) => {
+    const ctx = getCtx(evt);
+    if (!ctx) return;
+    ctx.allowClose = true;
+    ctx.win.close();
   });
 
-  ipcMain.handle('dialog:confirmUnsaved', async (_evt, actionLabel: string) => {
-    const { response } = await dialog.showMessageBox(mainWindow!, {
+  ipcMain.handle('dialog:confirmUnsaved', async (evt, actionLabel: string) => {
+    const ctx = getCtx(evt);
+    if (!ctx) return 1;
+    const { response } = await dialog.showMessageBox(ctx.win, {
       type: 'warning',
       title: 'Kaydedilmemiş Değişiklikler',
-      message: `"${currentDocumentName}" dosyasında kaydedilmemiş değişiklikler var.`,
+      message: `"${ctx.fileName}" dosyasında kaydedilmemiş değişiklikler var.`,
       detail: `${actionLabel} devam etmek istediğine emin misin?`,
       buttons: ['Kaydet ve Devam Et', 'Kaydetmeden Devam Et', 'İptal'],
       defaultId: 0,
       cancelId: 2,
       noLink: true,
     });
-    return response; // 0 = save, 1 = discard, 2 = cancel
+    return response;
   });
 
-  ipcMain.handle('dialog:openSubtitle', async () => {
-    const res = await dialog.showOpenDialog(mainWindow!, {
+  ipcMain.handle('dialog:openSubtitle', async (evt) => {
+    const ctx = getCtx(evt);
+    const res = await dialog.showOpenDialog(ctx!.win, {
       title: 'Altyazı veya MKV Dosyası Aç',
       properties: ['openFile'],
       filters: [
@@ -291,8 +344,9 @@ function registerIpc(): void {
     return res.filePaths[0];
   });
 
-  ipcMain.handle('dialog:openReference', async () => {
-    const res = await dialog.showOpenDialog(mainWindow!, {
+  ipcMain.handle('dialog:openReference', async (evt) => {
+    const ctx = getCtx(evt);
+    const res = await dialog.showOpenDialog(ctx!.win, {
       title: 'Referans / Orijinal Altyazı Aç (Çeviri & Redakte)',
       properties: ['openFile'],
       filters: [
@@ -304,8 +358,9 @@ function registerIpc(): void {
     return res.filePaths[0];
   });
 
-  ipcMain.handle('dialog:openVideo', async () => {
-    const res = await dialog.showOpenDialog(mainWindow!, {
+  ipcMain.handle('dialog:openVideo', async (evt) => {
+    const ctx = getCtx(evt);
+    const res = await dialog.showOpenDialog(ctx!.win, {
       title: 'Video Dosyası Aç',
       properties: ['openFile'],
       filters: [
@@ -317,11 +372,12 @@ function registerIpc(): void {
     return res.filePaths[0];
   });
 
-  ipcMain.handle('dialog:saveSubtitle', async (_evt, defaultPath?: string, preferredFormat?: 'ass' | 'srt') => {
+  ipcMain.handle('dialog:saveSubtitle', async (evt, defaultPath?: string, preferredFormat?: 'ass' | 'srt') => {
+    const ctx = getCtx(evt);
     const assFilter = { name: 'Advanced SubStation Alpha (*.ass)', extensions: ['ass'] };
     const srtFilter = { name: 'SubRip Subtitle (*.srt)', extensions: ['srt'] };
     const filters = preferredFormat === 'srt' ? [srtFilter, assFilter] : [assFilter, srtFilter];
-    const res = await dialog.showSaveDialog(mainWindow!, {
+    const res = await dialog.showSaveDialog(ctx!.win, {
       title: preferredFormat === 'srt' ? 'SRT Olarak Dışa Aktar' : 'ASS Olarak Farklı Kaydet',
       defaultPath: defaultPath || (preferredFormat === 'srt' ? 'untitled.srt' : 'untitled.ass'),
       filters,
@@ -356,7 +412,7 @@ function registerIpc(): void {
             '-Command',
             'Add-Type -AssemblyName System.Drawing; (New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }',
           ],
-          { maxBuffer: 4 * 1024 * 1024 },
+          { maxBuffer: 4 * 1024 * 1024, windowsHide: true },
           (err, stdout) => {
             if (err || !stdout) {
               resolve(fallback);
@@ -399,7 +455,6 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('fs:writeText', async (_evt, filePath: string, content: string, withBom = true) => {
-    // Save automatic backup before overwriting an existing file
     try {
       if (existsSync(filePath)) {
         const backupDir = path.join(getRichSubDataDir(), 'backups');
@@ -450,7 +505,6 @@ function registerIpc(): void {
       // ignore
     }
 
-    // Also include existing recent Aegisub subtitles for instant transition
     try {
       const aegiMru = path.join(os.homedir(), '.aegisub', 'mru.json');
       if (existsSync(aegiMru)) {
@@ -478,16 +532,19 @@ function registerIpc(): void {
     return extractSubtitleTrack(mkvPath, streamIndex, codec);
   });
 
-  ipcMain.handle('media:prepareVideo', async (_evt, filePath: string) => {
+  ipcMain.handle('media:prepareVideo', async (evt, filePath: string) => {
+    const ctx = getCtx(evt);
     const probe = await probeMedia(filePath);
 
-    // Load MKV embedded fonts into libass so custom anime signs render identically to mpv!
-    if (probe.fontAttachments.length > 0 && libass?.isAvailable()) {
+    if (probe.fontAttachments.length > 0 && ctx?.libass.isAvailable()) {
       try {
-        mainWindow?.webContents.send('media:progress', { percent: 1, stage: `Gömülü fontlar yükleniyor (${probe.fontAttachments.length})...` });
+        ctx.win.webContents.send('media:progress', {
+          percent: 1,
+          stage: `Gömülü fontlar yükleniyor (${probe.fontAttachments.length})...`,
+        });
         const fonts = await extractEmbeddedFonts(filePath);
         for (const f of fonts) {
-          await libass.addFont(f.name, f.data);
+          await ctx.libass.addFont(f.name, f.data);
         }
       } catch (err) {
         console.warn('[RichSub] Font extraction warning:', err);
@@ -495,7 +552,9 @@ function registerIpc(): void {
     }
 
     const playablePath = await prepareVideoForPlayback(probe, (percent, stage) => {
-      mainWindow?.webContents.send('media:progress', { percent, stage });
+      if (ctx && !ctx.win.isDestroyed()) {
+        ctx.win.webContents.send('media:progress', { percent, stage });
+      }
     });
 
     const streamUrl = registerMediaUrl(playablePath);
@@ -518,23 +577,26 @@ function registerIpc(): void {
     return readAudioPcmSlice(pcmPath, startMs, endMs, sampleRate);
   });
 
-  ipcMain.handle('ass:available', () => {
-    return Boolean(libass?.isAvailable());
+  ipcMain.handle('ass:available', (evt) => {
+    return Boolean(getCtx(evt)?.libass.isAvailable());
   });
 
-  ipcMain.handle('ass:init', async (_evt, width: number, height: number) => {
-    if (!libass?.isAvailable()) return false;
-    return libass.init(width, height);
+  ipcMain.handle('ass:init', async (evt, width: number, height: number) => {
+    const ctx = getCtx(evt);
+    if (!ctx?.libass.isAvailable()) return false;
+    return ctx.libass.init(width, height);
   });
 
-  ipcMain.handle('ass:loadTrack', async (_evt, assUtf8: string) => {
-    if (!libass?.isAvailable()) return false;
-    return libass.loadTrack(assUtf8);
+  ipcMain.handle('ass:loadTrack', async (evt, assUtf8: string) => {
+    const ctx = getCtx(evt);
+    if (!ctx?.libass.isAvailable()) return false;
+    return ctx.libass.loadTrack(assUtf8);
   });
 
-  ipcMain.handle('ass:renderFrame', async (_evt, timeMs: number, force = false) => {
-    if (!libass?.isAvailable()) return { status: 'empty' };
-    return libass.renderFrame(timeMs, force);
+  ipcMain.handle('ass:renderFrame', async (evt, timeMs: number, force = false) => {
+    const ctx = getCtx(evt);
+    if (!ctx?.libass.isAvailable()) return { status: 'empty' };
+    return ctx.libass.renderFrame(timeMs, force);
   });
 
   // Discord Rich Presence IPC
@@ -563,10 +625,11 @@ function registerIpc(): void {
 
 app.whenReady().then(async () => {
   try {
-    libass = new LibassBridge(appRoot, app.isPackaged);
     discordRpc = new DiscordRpcManager(getRichSubDataDir(), (status) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('rpc:status', status);
+      for (const ctx of windowContexts.values()) {
+        if (!ctx.win.isDestroyed()) {
+          ctx.win.webContents.send('rpc:status', status);
+        }
       }
     });
     await startMediaServer();
@@ -592,7 +655,10 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   discordRpc?.dispose();
-  libass?.dispose();
+  for (const ctx of windowContexts.values()) {
+    ctx.libass.dispose();
+  }
+  windowContexts.clear();
   mediaServer?.close();
   if (process.platform !== 'darwin') {
     app.quit();

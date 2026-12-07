@@ -47,6 +47,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
   const setIsPlaying = useSubtitleStore((s) => s.setIsPlaying);
   const setPosToolActive = useSubtitleStore((s) => s.setPosToolActive);
   const requestSeek = useSubtitleStore((s) => s.requestSeek);
+  const requestPlayRange = useSubtitleStore((s) => s.requestPlayRange);
   const updateLine = useSubtitleStore((s) => s.updateLine);
   const clearVideo = useSubtitleStore((s) => s.clearVideo);
 
@@ -589,6 +590,18 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
             >
               {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
             </button>
+
+            {activeLine && (
+              <button
+                onClick={() => requestPlayRange(activeLine.startMs, activeLine.endMs)}
+                title="Sadece Seçili Satırı Oynat (Ctrl+Space)"
+                className="h-7 px-2 flex items-center justify-center gap-0.5 rounded-md bg-rose-600/90 hover:bg-rose-500 text-white font-mono-code text-[11px] font-bold transition cursor-pointer shadow-sm shadow-rose-900/40"
+              >
+                <span className="opacity-80">[</span>
+                <Play className="w-3 h-3 fill-current" />
+                <span className="opacity-80">]</span>
+              </button>
+            )}
 
             <div className="flex items-center bg-[#1a1328] rounded-md border border-[#2b2140] ml-1">
               <button

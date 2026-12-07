@@ -174,7 +174,29 @@ export function analyzeLineForRedakte(line: SubtitleLine): RedakteIssue[] {
     });
   }
 
-  // 6. Missing space after comma / semicolon / question / exclamation before a letter
+  // 6. Invalid mixed or repeated punctuation (e.g. "gidelim.,", ",.", "!,", "?,", ",,")
+  const mixedPunctMatch = /(\.,|,\.|!,|\?,|,,|\.;|;\.|:\.|,:)/.exec(plain);
+  if (mixedPunctMatch) {
+    issues.push({
+      id: 'mixed-punct',
+      severity: 'error',
+      category: 'noktalama',
+      message: `Hatalı noktalama birleşimi: "${mixedPunctMatch[0]}"`,
+      fixText: (raw) =>
+        transformOutsideTags(raw, (seg) =>
+          seg
+            .replace(/\.,|,\./g, '.')
+            .replace(/!,/g, '!')
+            .replace(/\?,/g, '?')
+            .replace(/,,+/g, ',')
+            .replace(/\.;|;\./g, '.')
+            .replace(/:\./g, ':')
+            .replace(/,:/g, ',')
+        ),
+    });
+  }
+
+  // 7. Missing space after comma / semicolon / question / exclamation before a letter
   // Carefully avoids decimals (1,5), repeated punct (?!, !!), quotes (,"), and ellipses (...)
   const missingSpaceMatch = /([,;!?])([A-Za-zÇĞİÖŞÜçğıöşü])/.exec(plain);
   if (missingSpaceMatch) {
@@ -188,7 +210,48 @@ export function analyzeLineForRedakte(line: SubtitleLine): RedakteIssue[] {
     });
   }
 
-  // 7. Invalid dot count: exactly 2 dots (`..`) or 4+ dots (`....`) instead of `...`
+  // 8. Missing space after period between words (e.g. "Sayende.bir...")
+  // Ignores single-letter abbreviations (Ç.N, T.C, M.Ö) and common domains (.com, .net, .org, .tr, .gg, .tv)
+  const dotStuckRx = /([A-Za-zÇĞİÖŞÜçğıöşü]{2,})\.([A-Za-zÇĞİÖŞÜçğıöşü]{2,})/g;
+  let dotMatch: RegExpExecArray | null;
+  let foundDotStuck: string | null = null;
+  while ((dotMatch = dotStuckRx.exec(plain)) !== null) {
+    const right = dotMatch[2].toLowerCase();
+    if (/^(com|net|org|edu|gov|io|gg|tv|tr|jp|me|co|uk|de|xyz|app|dev)$/.test(right)) continue;
+    foundDotStuck = dotMatch[0];
+    break;
+  }
+  if (foundDotStuck) {
+    issues.push({
+      id: 'missing-space-after-dot',
+      severity: 'error',
+      category: 'noktalama',
+      message: `Noktadan sonra boşluk eksik: "${foundDotStuck}"`,
+      fixText: (raw) =>
+        transformOutsideTags(raw, (seg) =>
+          seg.replace(/([A-Za-zÇĞİÖŞÜçğıöşü]{2,})\.([A-Za-zÇĞİÖŞÜçğıöşü]{2,})/g, (full, l, r) => {
+            if (/^(com|net|org|edu|gov|io|gg|tv|tr|jp|me|co|uk|de|xyz|app|dev)$/i.test(r)) return full;
+            return `${l}. ${r}`;
+          })
+        ),
+    });
+  }
+
+  // 9. Abnormally long unspaced word (e.g. "birharemesahipolmanın")
+  const words = plain.replace(/\\[Nnh]/g, ' ').split(/[\s.,!?;:()"'«»—–-]+/);
+  const stuckWord = words.find(
+    (w) => w.length >= 20 && /^[A-Za-zÇĞİÖŞÜçğıöşü]+$/.test(w)
+  );
+  if (stuckWord) {
+    issues.push({
+      id: `merged-word-${stuckWord}`,
+      severity: 'warn',
+      category: 'yazim',
+      message: `Bitişik yazılmış olabilir: "${stuckWord}" (${stuckWord.length} harf)`,
+    });
+  }
+
+  // 10. Invalid dot count: exactly 2 dots (`..`) or 4+ dots (`....`) instead of `...`
   if (/(^|[^.])(\.\.|\.{4,})(?!\.)/.test(plain)) {
     issues.push({
       id: 'bad-ellipsis',

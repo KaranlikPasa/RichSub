@@ -147,16 +147,17 @@ jobs:
       - name: Create / Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.0' }}
-          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.0' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.1' }}
+          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.1' }}
           body: |
-            ## RichSub v0.3.0 — Ses Spektrumu, Video Üstünde Konumlandırma & Satır İçi Stil
+            ## RichSub v0.3.1 — Çoklu Pencere, Satır Kopyalama, Canlı Stil Önizleme & Aktif Satır Oynatma
 
-            ### Yenilikler (`v0.3.0`)
-            - **Aegisub Tarzı Ses Spektrum & Dalga Paneli**: Gerçek zamanlı Icy Blue FFT spektrogram + dalga formu, sol tık başlangıç / sağ tık bitiş sürükleme, keyframe yakalama, seçimi/öncesini/sonrasını dinleme, `-0.1s` / `+0.35s` lead-in/out ve yakınlaştırma.
-            - **Video Üstünde Tıklayarak Konumlandırma (`\pos`)**: Aktif satırı doğrudan videonun istediğin yerine tıklayıp sürükleyerek taşıma (`\pos(x,y)` canlı önizleme + koordinat göstergesi + tek tık sıfırlama).
-            - **Satıra Özel Font, Boyut ve Renk Çubuğu**: `B / I / U / S`, `fn` (satıra özel `\fn` font & `\fs` boyut seçici) ve 4 hızlı renk seçici (`1c` yazı, `2c` ikincil, `3c` kontur, `4c` gölge).
-            - **Windows Dahili FFmpeg & Resmi RichSub Discord RPC (`DC`)**: Ek kurulum gerektirmeden tam çalışma.
+            ### Yenilikler (`v0.3.1`)
+            - **Sadece Aktif Satırı Oynat (`[▶]` Kırmızı Tuş / `Ctrl+Space`)**: Video oynatma çubuğunda seçili satırı başından sonuna oynatıp otomatik duran kırmızı buton.
+            - **Stil Düzenlerken Video Üstünde Canlı Önizleme**: Stil Yöneticisi sağ tarafa yaslı açılır; font, boyut, renk, kontur veya galeri stili değiştirdikçe video üzerinde `libass` ile anında görürsün (`İptal` eski haline döndürür).
+            - **Çoklu Pencere (2+ RichSub Penceresi Yan Yana)**: Üst bardaki **Yeni Pencere** butonu veya `Ctrl+Shift+N` ile birden fazla bağımsız RichSub penceresi açabilme.
+            - **Satır Kopyala / Kes / Yapıştır (`Ctrl+C` / `Ctrl+X` / `Ctrl+V` & Sağ Tık)**: Birden fazla satırı kopyalayıp diğer RichSub penceresine (veya Aegisub'a) zamanlama ve tag'leriyle birebir yapıştırma.
+            - **Geliştirilmiş Redakte Algılama**: Hatalı noktalama birleşimleri (`.,`, `,.`, `!,`, `,,`), noktadan sonra eksik boşluk (`Sayende.bir...`) ve aşırı uzun bitişik kelimeler (`birharemesahipolmanın`) artık algılanıp tek tıkla düzeltiliyor.
 
             ### İndirmeler
             - **Windows (Kurulum — FFmpeg Dahil)**: `RichSub-Setup-*.exe`

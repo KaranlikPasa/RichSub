@@ -82,13 +82,15 @@ interface SubtitleStoreState {
 
   updateLine: (index: number, patch: Partial<SubtitleLine>, pushUndo?: boolean) => void;
   insertLine: (atIndex: number, template?: Partial<SubtitleLine>) => void;
+  pasteLinesAfter: (atIndex: number, lines: SubtitleLine[]) => void;
   duplicateSelected: () => void;
   splitLineAtTime: (index: number, splitMs: number) => void;
   deleteSelected: () => void;
   moveSelectedLines: (direction: -1 | 1) => void;
 
   shiftTimes: (opts: ShiftTimesOptions) => void;
-  updateStyles: (styles: AssStyle[]) => void;
+  previewStyles: (styles: AssStyle[]) => void;
+  updateStyles: (styles: AssStyle[], baseStylesForUndo?: AssStyle[]) => void;
   addAnimeRichPresets: () => void;
   injectRichPanel: (cfg: RichPanelConfig) => void;
   batchUpdateEvents: (updater: (events: SubtitleLine[]) => SubtitleLine[]) => void;
@@ -370,6 +372,27 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
       });
     },
 
+    pasteLinesAfter: (atIndex, lines) => {
+      if (lines.length === 0) return;
+      set((state) => {
+        const past = pushHistory(state, true);
+        const events = state.doc.events.slice();
+        const insertAt = Math.max(0, Math.min(events.length, atIndex + 1));
+        const cloned = lines.map((l) => ({ ...l, id: nextLineId() }));
+        events.splice(insertAt, 0, ...cloned);
+        return {
+          doc: { ...state.doc, events },
+          docVersion: state.docVersion + 1,
+          dirty: true,
+          activeIndex: insertAt,
+          anchorIndex: insertAt,
+          selectedIds: new Set(cloned.map((l) => l.id)),
+          past,
+          future: [],
+        };
+      });
+    },
+
     duplicateSelected: () => {
       set((state) => {
         const past = pushHistory(state, true);
@@ -528,14 +551,25 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
       });
     },
 
-    updateStyles: (styles) => {
+    previewStyles: (styles) => {
+      set((state) => ({
+        doc: { ...state.doc, styles: styles.map((s) => ({ ...s })) },
+        docVersion: state.docVersion + 1,
+      }));
+    },
+
+    updateStyles: (styles, baseStylesForUndo) => {
       set((state) => {
-        const past = pushHistory(state, true);
+        const prevDoc = baseStylesForUndo
+          ? { ...cloneDoc(state.doc), styles: baseStylesForUndo.map((s) => ({ ...s })) }
+          : cloneDoc(state.doc);
+        const nextPast = [...state.past, { doc: prevDoc, activeIndex: state.activeIndex }];
+        if (nextPast.length > MAX_UNDO) nextPast.shift();
         return {
-          doc: { ...state.doc, styles },
+          doc: { ...state.doc, styles: styles.map((s) => ({ ...s })) },
           docVersion: state.docVersion + 1,
           dirty: true,
-          past,
+          past: nextPast,
           future: [],
         };
       });

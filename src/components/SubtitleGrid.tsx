@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ClipboardCopy,
+  ClipboardPaste,
   Copy,
   Eye,
   EyeOff,
@@ -10,6 +12,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { parseLinesFromClipboard, serializeLinesForClipboard } from '../core/assParser';
 import { computeLineMetrics, findCollidingIds, hasMeaningfulTextChange, hideAssTags, stripAssTags } from '../core/assMetrics';
 import { analyzeLineForRedakte } from '../core/turkishRedakte';
 import { formatAssTime, formatDurationCompact } from '../core/timeUtils';
@@ -34,10 +37,12 @@ export const SubtitleGrid: React.FC = () => {
 
   const selectIndex = useSubtitleStore((s) => s.selectIndex);
   const insertLine = useSubtitleStore((s) => s.insertLine);
+  const pasteLinesAfter = useSubtitleStore((s) => s.pasteLinesAfter);
   const duplicateSelected = useSubtitleStore((s) => s.duplicateSelected);
   const splitLineAtTime = useSubtitleStore((s) => s.splitLineAtTime);
   const deleteSelected = useSubtitleStore((s) => s.deleteSelected);
   const updateLine = useSubtitleStore((s) => s.updateLine);
+  const setToast = useSubtitleStore((s) => s.setToast);
   const setHideTagsInGrid = useSubtitleStore((s) => s.setHideTagsInGrid);
   const setSyncVideoOnSelect = useSubtitleStore((s) => s.setSyncVideoOnSelect);
   const setSearchFilter = useSubtitleStore((s) => s.setSearchFilter);
@@ -358,9 +363,61 @@ export const SubtitleGrid: React.FC = () => {
       {/* Right-Click Context Menu */}
       {ctxMenu && (
         <div
-          style={{ top: Math.min(ctxMenu.y, window.innerHeight - 240), left: Math.min(ctxMenu.x, window.innerWidth - 210) }}
-          className="fixed z-50 w-52 rounded-lg bg-[#1c152c] border border-[#382a57] shadow-2xl py-1 text-xs text-[#e9e0f8]"
+          style={{ top: Math.min(ctxMenu.y, window.innerHeight - 310), left: Math.min(ctxMenu.x, window.innerWidth - 225) }}
+          className="fixed z-50 w-56 rounded-lg bg-[#1c152c] border border-[#382a57] shadow-2xl py-1 text-xs text-[#e9e0f8]"
         >
+          <button
+            onClick={async () => {
+              const selected = doc.events.filter((e) => selectedIds.has(e.id));
+              if (selected.length === 0) return;
+              const text = serializeLinesForClipboard(selected);
+              if (window.richsub?.writeClipboardText) await window.richsub.writeClipboardText(text);
+              else await navigator.clipboard.writeText(text);
+              setToast(`${selected.length} satır kopyalandı (Ctrl+V ile yapıştırabilirsin)`);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-[#8b5cf6]/30 flex items-center justify-between cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <ClipboardCopy className="w-3.5 h-3.5 text-[#38bdf8]" /> Satırları Kopyala
+            </span>
+            <span className="text-[10px] text-[#7c6e98]">Ctrl+C</span>
+          </button>
+          <button
+            onClick={async () => {
+              const selected = doc.events.filter((e) => selectedIds.has(e.id));
+              if (selected.length === 0) return;
+              const text = serializeLinesForClipboard(selected);
+              if (window.richsub?.writeClipboardText) await window.richsub.writeClipboardText(text);
+              else await navigator.clipboard.writeText(text);
+              deleteSelected();
+              setToast(`${selected.length} satır kesildi`);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-[#8b5cf6]/30 flex items-center justify-between cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <Scissors className="w-3.5 h-3.5 text-amber-300" /> Satırları Kes
+            </span>
+            <span className="text-[10px] text-[#7c6e98]">Ctrl+X</span>
+          </button>
+          <button
+            onClick={async () => {
+              const raw = window.richsub?.readClipboardText
+                ? await window.richsub.readClipboardText()
+                : await navigator.clipboard.readText();
+              const parsed = parseLinesFromClipboard(raw, doc.styles[0]?.name || 'Default');
+              if (parsed.length > 0) {
+                pasteLinesAfter(ctxMenu.index, parsed);
+                setToast(`${parsed.length} satır yapıştırıldı`);
+              }
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-[#8b5cf6]/30 flex items-center justify-between cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <ClipboardPaste className="w-3.5 h-3.5 text-emerald-300" /> Satırları Yapıştır
+            </span>
+            <span className="text-[10px] text-[#7c6e98]">Ctrl+V</span>
+          </button>
+          <div className="my-1 border-t border-[#2d2244]" />
           <button
             onClick={() => insertLine(ctxMenu.index)}
             className="w-full px-3 py-1.5 text-left hover:bg-[#8b5cf6]/30 flex items-center gap-2 cursor-pointer"

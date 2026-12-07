@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AppWindow,
   ChevronDown,
   Clock,
   FileDown,
@@ -26,6 +27,7 @@ interface TopBarProps {
   onOpenSubtitle: () => void;
   onOpenRecent: (filePath: string) => void;
   onOpenVideo: () => void;
+  onNewWindow: () => void;
   onSave: () => void;
   onSaveAsAss: () => void;
   onExportSrt: () => void;
@@ -44,6 +46,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenSubtitle,
   onOpenRecent,
   onOpenVideo,
+  onNewWindow,
   onSave,
   onSaveAsAss,
   onExportSrt,
@@ -203,10 +206,31 @@ export const TopBar: React.FC<TopBarProps> = ({
                   </span>
                   <span className="text-[10px] text-[#7c6e98]">Ctrl+N</span>
                 </button>
+                <button
+                  onClick={() => {
+                    closeMenus();
+                    onNewWindow();
+                  }}
+                  className="w-full px-3 py-2 text-left hover:bg-[#8b5cf6]/25 flex items-center justify-between cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <AppWindow className="w-3.5 h-3.5 text-[#38bdf8]" />
+                    Yeni Pencere (Çift Ekran)
+                  </span>
+                  <span className="text-[10px] text-[#7c6e98]">Ctrl+Shift+N</span>
+                </button>
               </div>
             </>
           )}
         </div>
+
+        <button
+          onClick={onNewWindow}
+          title="Yeni RichSub Penceresi Aç (2 Pencere Yan Yana — Ctrl+Shift+N)"
+          className="p-1.5 rounded-md bg-[#1b142a] hover:bg-[#271d3d] text-[#38bdf8] hover:text-white transition cursor-pointer"
+        >
+          <AppWindow className="w-3.5 h-3.5" />
+        </button>
 
         {/* Active Filename */}
         <div className="hidden xl:flex items-center gap-1.5 text-xs text-[#8d7fa8] truncate max-w-[240px] pl-1">

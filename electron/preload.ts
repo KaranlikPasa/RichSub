@@ -60,6 +60,9 @@ export interface MediaProbeInfo {
 
 const api = {
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
+  openNewWindow: (): Promise<boolean> => ipcRenderer.invoke('window:new'),
+  readClipboardText: (): Promise<string> => ipcRenderer.invoke('clipboard:readText'),
+  writeClipboardText: (text: string): Promise<boolean> => ipcRenderer.invoke('clipboard:writeText', text),
   setDirtyState: (dirty: boolean, fileName: string): void => ipcRenderer.send('app:setDirty', dirty, fileName),
   confirmClose: (): void => ipcRenderer.send('app:confirmClose'),
   confirmUnsaved: (actionLabel: string): Promise<number> => ipcRenderer.invoke('dialog:confirmUnsaved', actionLabel),

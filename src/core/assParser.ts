@@ -382,3 +382,62 @@ export function serializeAss(doc: AssDocument): string {
 
   return out.join('\n');
 }
+
+export function serializeLinesForClipboard(lines: SubtitleLine[]): string {
+  return lines
+    .map((ev) => {
+      const kind = ev.isComment ? 'Comment' : 'Dialogue';
+      const cleanText = ev.text.replace(/\r?\n/g, '\\N');
+      return `${kind}: ${ev.layer},${formatAssTime(ev.startMs)},${formatAssTime(ev.endMs)},${ev.style},${ev.actor},${ev.marginL},${ev.marginR},${ev.marginV},${ev.effect},${cleanText}`;
+    })
+    .join('\n');
+}
+
+export function parseLinesFromClipboard(rawText: string, defaultStyle = 'Default'): SubtitleLine[] {
+  const rawLines = rawText.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const result: SubtitleLine[] = [];
+
+  for (const raw of rawLines) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (/^(dialogue|comment):/i.test(trimmed)) {
+      const isComment = /^comment:/i.test(trimmed);
+      const body = trimmed.slice(isComment ? 8 : 9).trimStart();
+      const values = splitLimit(body, ',', 10);
+      if (values.length >= 10) {
+        result.push({
+          id: nextLineId(),
+          isComment,
+          layer: parseNum(values[0], 0),
+          startMs: parseAssTime(values[1]),
+          endMs: parseAssTime(values[2]),
+          style: values[3].trim() || defaultStyle,
+          actor: values[4].trim(),
+          marginL: parseNum(values[5], 0),
+          marginR: parseNum(values[6], 0),
+          marginV: parseNum(values[7], 0),
+          effect: values[8].trim(),
+          text: values[9] ?? '',
+        });
+        continue;
+      }
+    }
+    // Plain text fallback
+    result.push({
+      id: nextLineId(),
+      isComment: false,
+      layer: 0,
+      startMs: 0,
+      endMs: 3000,
+      style: defaultStyle,
+      actor: '',
+      marginL: 0,
+      marginR: 0,
+      marginV: 0,
+      effect: '',
+      text: trimmed,
+    });
+  }
+
+  return result;
+}

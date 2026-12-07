@@ -17,7 +17,7 @@ export const DEFAULT_RICHPANEL_CONFIG: RichPanelConfig = {
   brandRight: 'Sub',
   translator: 'Mitos',
   editor: 'KaranlıkPaşa',
-  encoder: 'AnimeRich',
+  encoder: 'KaranlıkPaşa',
   note: "Nolur Discord'a gelin, please!!",
   startMs: 0,
   endMs: 7000,

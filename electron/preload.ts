@@ -44,6 +44,19 @@ export interface DiscordRpcStatus {
   lastError: string | null;
 }
 
+export interface SpellCheckHit {
+  word: string;
+  suggestions: string[];
+}
+
+export interface TdkLookupResult {
+  word: string;
+  inOfflineTdk: boolean;
+  suggestions: string[];
+  onlineAvailable: boolean;
+  meanings: Array<{ order: string; meaning: string; example?: string }>;
+}
+
 export interface MediaProbeInfo {
   filePath: string;
   durationMs: number;
@@ -144,6 +157,17 @@ const api = {
       ipcRenderer.removeListener('rpc:status', listener);
     };
   },
+
+  dictStatus: (): Promise<{ loaded: boolean; wordCount: number; userWordCount: number }> =>
+    ipcRenderer.invoke('dict:status'),
+  dictCheckLine: (text: string): Promise<SpellCheckHit[]> =>
+    ipcRenderer.invoke('dict:checkLine', text),
+  dictCheckBatch: (items: Array<{ id: string; text: string }>): Promise<Record<string, SpellCheckHit[]>> =>
+    ipcRenderer.invoke('dict:checkBatch', items),
+  dictAddWord: (word: string): Promise<{ ok: boolean; userWordCount: number }> =>
+    ipcRenderer.invoke('dict:addWord', word),
+  dictLookupTdk: (word: string): Promise<TdkLookupResult> =>
+    ipcRenderer.invoke('dict:lookupTdk', word),
 };
 
 contextBridge.exposeInMainWorld('richsub', api);

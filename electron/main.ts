@@ -7,6 +7,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DiscordRpcManager, DiscordRpcSettings } from './discordRpc';
 import { LibassBridge } from './libassBridge';
+import { TurkishDictionaryService } from './turkishDict';
 import {
   extractAudioPcm,
   extractEmbeddedFonts,
@@ -27,6 +28,7 @@ interface WindowContext {
 
 const windowContexts = new Map<number, WindowContext>(); // webContents.id -> WindowContext
 let discordRpc: DiscordRpcManager | null = null;
+let turkishDict: TurkishDictionaryService | null = null;
 let mediaServer: http.Server | null = null;
 let mediaServerPort = 0;
 const isSmokeTest = process.argv.includes('--smoke-test');
@@ -228,8 +230,9 @@ function createWindow(): BrowserWindow {
     win.webContents.once('did-finish-load', async () => {
       try {
         const assOk = Boolean(ctx.libass.isAvailable() && (await ctx.libass.init(640, 360)));
-        console.log(`RICHSUB_SMOKE_OK ass=${assOk}`);
-        app.exit(assOk ? 0 : 2);
+        const dictOk = Boolean(turkishDict && (await turkishDict.ensureLoaded()));
+        console.log(`RICHSUB_SMOKE_OK ass=${assOk} dict=${dictOk}`);
+        app.exit(assOk && dictOk ? 0 : 2);
       } catch (err) {
         logFatalError('smoke-test', err);
         app.exit(1);
@@ -621,10 +624,40 @@ function registerIpc(): void {
     await discordRpc.connectAndSync();
     return discordRpc.getStatus();
   });
+
+  // TDK / Turkish Dictionary IPC
+  ipcMain.handle('dict:status', async () => {
+    if (!turkishDict) return { loaded: false, wordCount: 0, userWordCount: 0 };
+    await turkishDict.ensureLoaded();
+    return turkishDict.getStatus();
+  });
+
+  ipcMain.handle('dict:checkLine', async (_evt, text: string) => {
+    if (!turkishDict) return [];
+    return turkishDict.checkLine(text);
+  });
+
+  ipcMain.handle('dict:checkBatch', async (_evt, items: Array<{ id: string; text: string }>) => {
+    if (!turkishDict) return {};
+    return turkishDict.checkBatch(items);
+  });
+
+  ipcMain.handle('dict:addWord', (_evt, word: string) => {
+    if (!turkishDict) return { ok: false, userWordCount: 0 };
+    return turkishDict.addUserWord(word);
+  });
+
+  ipcMain.handle('dict:lookupTdk', async (_evt, word: string) => {
+    if (!turkishDict) {
+      return { word, inOfflineTdk: false, suggestions: [], onlineAvailable: false, meanings: [] };
+    }
+    return turkishDict.lookupTdk(word);
+  });
 }
 
 app.whenReady().then(async () => {
   try {
+    turkishDict = new TurkishDictionaryService(appRoot, getRichSubDataDir());
     discordRpc = new DiscordRpcManager(getRichSubDataDir(), (status) => {
       for (const ctx of windowContexts.values()) {
         if (!ctx.win.isDestroyed()) {

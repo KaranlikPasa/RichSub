@@ -33,6 +33,7 @@ export const SubtitleGrid: React.FC = () => {
   const redakteMode = useSubtitleStore((s) => s.redakteMode);
   const referenceLines = useSubtitleStore((s) => s.referenceLines);
   const reviewedIds = useSubtitleStore((s) => s.reviewedIds);
+  const tdkHitsByLineId = useSubtitleStore((s) => s.tdkHitsByLineId);
   const searchFilter = useSubtitleStore((s) => s.searchFilter);
 
   const selectIndex = useSubtitleStore((s) => s.selectIndex);
@@ -64,10 +65,10 @@ export const SubtitleGrid: React.FC = () => {
   const totalIssueCount = useMemo(() => {
     let count = 0;
     for (const ev of doc.events) {
-      if (analyzeLineForRedakte(ev).length > 0) count++;
+      if (analyzeLineForRedakte(ev).length > 0 || (tdkHitsByLineId[ev.id]?.length ?? 0) > 0) count++;
     }
     return count;
-  }, [doc.events]);
+  }, [doc.events, tdkHitsByLineId]);
 
   // Build filtered index list (each entry maps visible row -> original event index)
   const visibleRows = useMemo(() => {
@@ -80,7 +81,7 @@ export const SubtitleGrid: React.FC = () => {
         if (!hay.includes(q)) continue;
       }
       if (quickFilter === 'issues') {
-        if (analyzeLineForRedakte(ev).length === 0) continue;
+        if (analyzeLineForRedakte(ev).length === 0 && (tdkHitsByLineId[ev.id]?.length ?? 0) === 0) continue;
       } else if (quickFilter === 'changed' && referenceLines.length > 0) {
         const ref = findReferenceLine(referenceLines, i, ev, doc.events.length);
         if (!ref || !hasMeaningfulTextChange(ref.text, ev.text)) continue;
@@ -88,7 +89,7 @@ export const SubtitleGrid: React.FC = () => {
       rows.push({ origIndex: i });
     }
     return rows;
-  }, [doc.events, searchFilter, quickFilter, referenceLines]);
+  }, [doc.events, searchFilter, quickFilter, referenceLines, tdkHitsByLineId]);
 
   // Track container height for virtualization
   useEffect(() => {
@@ -272,6 +273,7 @@ export const SubtitleGrid: React.FC = () => {
               : null;
             const isModifiedVsRef = Boolean(refLine && hasMeaningfulTextChange(refLine.text, ev.text));
             const isReviewed = reviewedIds.has(ev.id);
+            const hasTdkWarn = (tdkHitsByLineId[ev.id]?.length ?? 0) > 0;
 
             const displayText = hideTagsInGrid ? hideAssTags(ev.text, '☀') : ev.text;
 
@@ -328,6 +330,9 @@ export const SubtitleGrid: React.FC = () => {
                   )}
                   {isModifiedVsRef && (
                     <span className="w-1.5 h-1.5 rounded-full bg-[#a78bfa] shrink-0" title="Referansa göre düzenlendi" />
+                  )}
+                  {hasTdkWarn && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 shrink-0" title="TDK yazım uyarısı" />
                   )}
                   {isReviewed && (
                     <span className="text-[10px] text-emerald-400 font-bold shrink-0" title="Redakte onaylandı">✓</span>

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, Sparkles, X } from 'lucide-react';
+import { stripAssTags } from '../../core/assMetrics';
 import { DEFAULT_RICHPANEL_CONFIG, RichPanelConfig } from '../../core/presets';
 import { formatAssTime, parseAssTime } from '../../core/timeUtils';
 import { useSubtitleStore } from '../../store/useSubtitleStore';
@@ -17,12 +18,56 @@ const SIZE_PRESETS = [
 
 export const RichPanelModal: React.FC<RichPanelModalProps> = ({ onClose }) => {
   const injectRichPanel = useSubtitleStore((s) => s.injectRichPanel);
+  const syncRichPanelTimings = useSubtitleStore((s) => s.syncRichPanelTimings);
   const setToast = useSubtitleStore((s) => s.setToast);
   const scriptInfo = useSubtitleStore((s) => s.doc.scriptInfo);
+  const events = useSubtitleStore((s) => s.doc.events);
 
-  const [cfg, setCfg] = useState<RichPanelConfig>({ ...DEFAULT_RICHPANEL_CONFIG });
-  const [startStr, setStartStr] = useState(formatAssTime(DEFAULT_RICHPANEL_CONFIG.startMs));
-  const [endStr, setEndStr] = useState(formatAssTime(DEFAULT_RICHPANEL_CONFIG.endMs));
+  const existingPanelInfo = useMemo(() => {
+    const panelLines = events.filter(
+      (e) => !e.isComment && (/^richpanel/i.test(e.actor) || e.style.toLowerCase() === 'richpanel')
+    );
+    if (panelLines.length === 0) return null;
+
+    const starts = new Set(panelLines.map((p) => p.startMs));
+    const ends = new Set(panelLines.map((p) => p.endMs));
+    const hasMismatch = starts.size > 1 || ends.size > 1;
+    const minStart = Math.min(...panelLines.map((p) => p.startMs));
+    const maxEnd = Math.max(...panelLines.map((p) => p.endMs));
+
+    const findVal = (actor: string): string | null => {
+      const found = panelLines.find((p) => p.actor.toLowerCase() === actor.toLowerCase());
+      return found ? stripAssTags(found.text).trim() : null;
+    };
+
+    return {
+      hasMismatch,
+      startMs: minStart,
+      endMs: Math.max(minStart + 1000, maxEnd),
+      translator: findVal('RichPanelV1'),
+      editor: findVal('RichPanelV2'),
+      encoder: findVal('RichPanelV3'),
+      note: findVal('RichPanelNote'),
+    };
+  }, [events]);
+
+  const [cfg, setCfg] = useState<RichPanelConfig>(() => ({
+    ...DEFAULT_RICHPANEL_CONFIG,
+    ...(existingPanelInfo?.translator ? { translator: existingPanelInfo.translator } : {}),
+    ...(existingPanelInfo?.editor ? { editor: existingPanelInfo.editor } : {}),
+    ...(existingPanelInfo?.encoder ? { encoder: existingPanelInfo.encoder } : {}),
+    ...(existingPanelInfo?.note !== undefined && existingPanelInfo?.note !== null
+      ? { note: existingPanelInfo.note }
+      : {}),
+    startMs: existingPanelInfo?.startMs ?? DEFAULT_RICHPANEL_CONFIG.startMs,
+    endMs: existingPanelInfo?.endMs ?? DEFAULT_RICHPANEL_CONFIG.endMs,
+  }));
+  const [startStr, setStartStr] = useState(
+    formatAssTime(existingPanelInfo?.startMs ?? DEFAULT_RICHPANEL_CONFIG.startMs)
+  );
+  const [endStr, setEndStr] = useState(
+    formatAssTime(existingPanelInfo?.endMs ?? DEFAULT_RICHPANEL_CONFIG.endMs)
+  );
 
   const resX = Number(scriptInfo['PlayResX']) || 1920;
   const resY = Number(scriptInfo['PlayResY']) || 1080;
@@ -50,6 +95,24 @@ export const RichPanelModal: React.FC<RichPanelModalProps> = ({ onClose }) => {
         </div>
 
         <div className="p-4 space-y-3.5 text-xs">
+          {existingPanelInfo?.hasMismatch && (
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-amber-500/12 border border-amber-500/35 px-3 py-2 text-[11px] text-amber-200">
+              <div className="flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>Mevcut RichPanel satırlarının bitiş zamanları uyumsuz!</span>
+              </div>
+              <button
+                onClick={() => {
+                  syncRichPanelTimings();
+                  onClose();
+                }}
+                className="px-2 py-0.5 rounded bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 font-medium shrink-0 cursor-pointer"
+              >
+                Zamanları Eşitle
+              </button>
+            </div>
+          )}
+
           {/* Live scaled mini preview */}
           <div className="rounded-lg bg-[#0d0914] border border-[#2d2144] p-3 h-[132px] flex items-center overflow-hidden">
             <div

@@ -1,20 +1,26 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   AlignCenter,
   Bold,
+  BookOpen,
   CheckCircle2,
   Copy,
   FileDiff,
   FolderOpen,
   Italic,
   Palette,
+  Plus,
+  RefreshCw,
+  Search,
   SkipForward,
   Strikethrough,
   Underline,
   Wand2,
   WrapText,
+  X,
 } from 'lucide-react';
+import type { TdkLookupResult } from '../../electron/preload';
 import {
   computeLineMetrics,
   computeWordDiff,
@@ -28,7 +34,11 @@ import {
   upsertLeadingTag,
 } from '../core/assTagEditor';
 import { RECOMMENDED_SUBTITLE_FONTS } from '../core/presets';
-import { analyzeLineForRedakte } from '../core/turkishRedakte';
+import {
+  analyzeLineForRedakte,
+  hasRichPanelTimingMismatch,
+  replaceWordOutsideTags,
+} from '../core/turkishRedakte';
 import { tokenizeAssText } from '../core/assSyntax';
 import { formatAssTime, formatDurationCompact, parseAssTime } from '../core/timeUtils';
 import { findReferenceLine, useSubtitleStore } from '../store/useSubtitleStore';
@@ -58,6 +68,8 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
   const referenceLines = useSubtitleStore((s) => s.referenceLines);
   const referenceFileName = useSubtitleStore((s) => s.referenceFileName);
   const reviewedIds = useSubtitleStore((s) => s.reviewedIds);
+  const tdkHitsByLineId = useSubtitleStore((s) => s.tdkHitsByLineId);
+  const tdkScanning = useSubtitleStore((s) => s.tdkScanning);
 
   const updateLine = useSubtitleStore((s) => s.updateLine);
   const insertLine = useSubtitleStore((s) => s.insertLine);
@@ -67,6 +79,11 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
   const setRenderPreviewOverride = useSubtitleStore((s) => s.setRenderPreviewOverride);
   const setShowDiffInRedakte = useSubtitleStore((s) => s.setShowDiffInRedakte);
   const approveAndNext = useSubtitleStore((s) => s.approveAndNext);
+  const syncRichPanelTimings = useSubtitleStore((s) => s.syncRichPanelTimings);
+  const setTdkHitsByLineId = useSubtitleStore((s) => s.setTdkHitsByLineId);
+  const setTdkHitsForLine = useSubtitleStore((s) => s.setTdkHitsForLine);
+  const setTdkScanning = useSubtitleStore((s) => s.setTdkScanning);
+  const setToast = useSubtitleStore((s) => s.setToast);
 
   const line = doc.events[activeIndex];
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -78,6 +95,81 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
   const [systemFonts, setSystemFonts] = useState<string[]>(RECOMMENDED_SUBTITLE_FONTS);
   const [fnDraft, setFnDraft] = useState('');
   const [fsDraft, setFsDraft] = useState('');
+  const [tdkStatus, setTdkStatus] = useState<{ loaded: boolean; wordCount: number; userWordCount: number } | null>(null);
+  const [tdkLookupOpen, setTdkLookupOpen] = useState(false);
+  const [tdkQuery, setTdkQuery] = useState('');
+  const [tdkLookupLoading, setTdkLookupLoading] = useState(false);
+  const [tdkLookupResult, setTdkLookupResult] = useState<TdkLookupResult | null>(null);
+
+  const runFullTdkScan = useCallback(async () => {
+    if (!window.richsub?.dictCheckBatch) return;
+    setTdkScanning(true);
+    try {
+      const events = useSubtitleStore.getState().doc.events;
+      const items = events
+        .filter((ev) => !ev.isComment && !/^richpanel/i.test(ev.actor) && ev.style.toLowerCase() !== 'richpanel')
+        .map((ev) => ({ id: ev.id, text: ev.text }));
+      const [status, batch] = await Promise.all([
+        window.richsub.dictStatus?.(),
+        window.richsub.dictCheckBatch(items),
+      ]);
+      if (status) setTdkStatus(status);
+      setTdkHitsByLineId(batch || {});
+    } catch {
+      // ignore
+    } finally {
+      setTdkScanning(false);
+    }
+  }, [setTdkHitsByLineId, setTdkScanning]);
+
+  // Run full TDK scan automatically when Redakte mode opens
+  useEffect(() => {
+    if (!redakteMode) return;
+    runFullTdkScan();
+  }, [redakteMode, runFullTdkScan]);
+
+  // Live debounced TDK check on active line text
+  useEffect(() => {
+    if (!redakteMode || !line || line.isComment || !window.richsub?.dictCheckLine) return;
+    if (/^richpanel/i.test(line.actor) || line.style.toLowerCase() === 'richpanel') return;
+    const lineId = line.id;
+    const text = line.text;
+    const timer = window.setTimeout(() => {
+      window.richsub
+        .dictCheckLine(text)
+        .then((hits) => {
+          setTdkHitsForLine(lineId, hits || []);
+        })
+        .catch(() => {});
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [redakteMode, line?.id, line?.text, line?.isComment, line?.actor, line?.style, setTdkHitsForLine]);
+
+  const handleLookupTdk = async (wordToSearch?: string) => {
+    const q = (wordToSearch ?? tdkQuery).trim();
+    if (!q || !window.richsub?.dictLookupTdk) return;
+    setTdkQuery(q);
+    setTdkLookupOpen(true);
+    setTdkLookupLoading(true);
+    try {
+      const res = await window.richsub.dictLookupTdk(q);
+      setTdkLookupResult(res);
+    } catch {
+      setTdkLookupResult(null);
+    } finally {
+      setTdkLookupLoading(false);
+    }
+  };
+
+  const handleAddWordToDict = async (word: string) => {
+    if (!window.richsub?.dictAddWord) return;
+    const res = await window.richsub.dictAddWord(word);
+    if (res.ok) {
+      setTdkStatus((prev) => (prev ? { ...prev, userWordCount: res.userWordCount } : prev));
+      setToast(`"${word}" özel sözlüğe eklendi`);
+      runFullTdkScan();
+    }
+  };
 
   useEffect(() => {
     window.richsub?.listSystemFonts?.().then((fonts) => {
@@ -108,14 +200,38 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
 
   const metrics = useMemo(() => (line ? computeLineMetrics(line) : null), [line]);
   const redakteIssues = useMemo(() => (line ? analyzeLineForRedakte(line) : []), [line]);
+  const panelMismatch = useMemo(() => hasRichPanelTimingMismatch(doc.events), [doc.events]);
+
+  // Filter out TDK dictionary hits that are already covered by an explicit TURKISH_TYPO_MAP rule
+  const activeTdkHits = useMemo(() => {
+    if (!line) return [];
+    const raw = tdkHitsByLineId[line.id] || [];
+    if (raw.length === 0) return [];
+    const coveredWords = new Set(
+      redakteIssues
+        .filter((i) => i.category === 'yazim')
+        .map((i) => i.message.toLocaleLowerCase('tr-TR'))
+    );
+    return raw.filter((h) => {
+      const low = h.word.toLocaleLowerCase('tr-TR');
+      for (const msg of coveredWords) {
+        if (msg.includes(`"${low}"`)) return false;
+      }
+      return true;
+    });
+  }, [line, tdkHitsByLineId, redakteIssues]);
+
   const issueLineIndices = useMemo(() => {
     if (!redakteMode) return [] as number[];
     const list: number[] = [];
     for (let i = 0; i < doc.events.length; i++) {
-      if (analyzeLineForRedakte(doc.events[i]).length > 0) list.push(i);
+      const ev = doc.events[i];
+      if (analyzeLineForRedakte(ev).length > 0 || (tdkHitsByLineId[ev.id]?.length ?? 0) > 0) {
+        list.push(i);
+      }
     }
     return list;
-  }, [redakteMode, doc.events]);
+  }, [redakteMode, doc.events, tdkHitsByLineId]);
   const tokens = useMemo(() => (line ? tokenizeAssText(line.text) : []), [line?.text]);
 
   const jumpToNextIssue = () => {
@@ -578,11 +694,19 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
         {/* Automatic Redakte & Translation Assistant Box */}
         {redakteMode && (
           <div className="rounded-lg bg-[#191227] border border-[#342652] p-2 flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center justify-between gap-2 text-[11px] flex-wrap">
+              <div className="flex items-center gap-1.5 min-w-0">
                 <span className="px-1.5 py-0.5 rounded bg-[#8b5cf6]/25 text-[#c4b5fd] font-semibold text-[10px]">
-                  Redakte
+                  Redakte · TDK
                 </span>
+                {tdkStatus?.loaded && (
+                  <span
+                    title={`TDK/Türkçe sözlük yüklü (${tdkStatus.wordCount.toLocaleString('tr-TR')} kök, ${tdkStatus.userWordCount} özel kelime)`}
+                    className="hidden xl:inline text-[10px] text-emerald-300/85 font-mono-code shrink-0"
+                  >
+                    {Math.round(tdkStatus.wordCount / 1000)}K kök
+                  </span>
+                )}
                 <span className="text-[#9b8eb3] truncate">
                   {referenceFileName || 'Eşitlendi'}
                 </span>
@@ -608,6 +732,25 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
                     <SkipForward className="w-3 h-3" /> Sorun ({issueLineIndices.length})
                   </button>
                 )}
+                <button
+                  onClick={runFullTdkScan}
+                  disabled={tdkScanning}
+                  title="Tüm dosyayı TDK sözlüğüne göre yeniden tara"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#241a38] hover:bg-[#32244d] text-[#c4b5fd] disabled:opacity-50 transition cursor-pointer"
+                >
+                  <RefreshCw className={`w-3 h-3 ${tdkScanning ? 'animate-spin' : ''}`} /> TDK Tara
+                </button>
+                <button
+                  onClick={() => setTdkLookupOpen((v) => !v)}
+                  title="TDK Sözlükte kelime ara"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded transition cursor-pointer ${
+                    tdkLookupOpen
+                      ? 'bg-[#8b5cf6] text-white'
+                      : 'bg-[#241a38] hover:bg-[#32244d] text-[#d8ccf0]'
+                  }`}
+                >
+                  <BookOpen className="w-3 h-3" /> TDK Ara
+                </button>
                 <button
                   onClick={onOpenReference}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#241a38] hover:bg-[#32244d] text-[#d8ccf0] transition cursor-pointer"
@@ -636,6 +779,96 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
               </div>
             </div>
 
+            {/* Inline TDK Dictionary Lookup Box */}
+            {tdkLookupOpen && (
+              <div className="rounded-md bg-[#110c1c] border border-[#342652] p-2 space-y-1.5 text-[11px]">
+                <div className="flex items-center gap-1.5">
+                  <Search className="w-3.5 h-3.5 text-[#a78bfa] shrink-0" />
+                  <input
+                    value={tdkQuery}
+                    onChange={(e) => setTdkQuery(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleLookupTdk()}
+                    placeholder="TDK Sözlükte kelime ara (örn. yalnız, unvan, fark etmek)..."
+                    className="flex-1 bg-transparent text-white outline-none placeholder:text-[#6b5d8a]"
+                  />
+                  <button
+                    onClick={() => handleLookupTdk()}
+                    disabled={tdkLookupLoading}
+                    className="px-2 py-0.5 rounded bg-[#8b5cf6] hover:bg-[#7c3aed] text-white text-[10px] font-medium cursor-pointer"
+                  >
+                    {tdkLookupLoading ? 'Aranıyor...' : 'Ara'}
+                  </button>
+                  <button
+                    onClick={() => setTdkLookupOpen(false)}
+                    className="text-[#8d7fa8] hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {tdkLookupResult && (
+                  <div className="pt-1 border-t border-[#261d38] space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={
+                          tdkLookupResult.inOfflineTdk ? 'text-emerald-300 font-medium' : 'text-rose-300 font-medium'
+                        }
+                      >
+                        {tdkLookupResult.inOfflineTdk
+                          ? `✓ "${tdkLookupResult.word}" TDK sözlüğünde doğru yazılmış.`
+                          : `✗ "${tdkLookupResult.word}" TDK sözlüğünde bulunamadı.`}
+                      </span>
+                      <span className="text-[10px] text-[#7c6e98]">
+                        {tdkLookupResult.onlineAvailable ? 'TDK Canlı + Yerel' : 'Yerel TDK Sözlük'}
+                      </span>
+                    </div>
+                    {tdkLookupResult.suggestions.length > 0 && (
+                      <div className="flex items-center flex-wrap gap-1">
+                        <span className="text-[#9b8eb3]">Öneriler:</span>
+                        {tdkLookupResult.suggestions.map((sug) => (
+                          <button
+                            key={sug}
+                            onClick={() => handleLookupTdk(sug)}
+                            className="px-1.5 py-0.5 rounded bg-[#241a38] hover:bg-[#8b5cf6]/35 text-[#e9e0f8] cursor-pointer"
+                          >
+                            {sug}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {tdkLookupResult.meanings.length > 0 && (
+                      <div className="space-y-0.5 text-[#d7cce8] max-h-24 overflow-y-auto">
+                        {tdkLookupResult.meanings.map((m) => (
+                          <div key={m.order} className="leading-snug">
+                            <span className="text-[#a78bfa] font-mono-code mr-1">{m.order}.</span>
+                            {m.meaning}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* RichPanel timing desync alert */}
+            {panelMismatch && (
+              <div className="flex items-center justify-between gap-2 px-2 py-1 rounded text-[11px] bg-amber-500/15 text-amber-200 border border-amber-500/30">
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <AlertTriangle className="w-3 h-3 shrink-0 text-amber-300" />
+                  <span className="truncate">
+                    RichPanel zaman uyumsuzluğu tespit edildi (bir satır diğerlerinden önce bitiyor).
+                  </span>
+                </span>
+                <button
+                  onClick={syncRichPanelTimings}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 text-[10px] font-medium shrink-0 cursor-pointer"
+                >
+                  <Wand2 className="w-3 h-3" /> Paneli Eşitle
+                </button>
+              </div>
+            )}
+
             {refLine && (
               <div className="text-[12px] text-[#d7cce8] bg-[#110c1c] rounded px-2 py-1 font-mono-code leading-relaxed whitespace-pre-wrap break-words">
                 {stripAssTags(refLine.text).replace(/\\N/g, '\n')}
@@ -661,8 +894,8 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
               </div>
             )}
 
-            {redakteIssues.length > 0 ? (
-              <div className="space-y-1">
+            {redakteIssues.length > 0 || activeTdkHits.length > 0 ? (
+              <div className="space-y-1 max-h-32 overflow-y-auto pr-0.5">
                 {redakteIssues.map((issue) => (
                   <div
                     key={issue.id}
@@ -686,11 +919,64 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
                     )}
                   </div>
                 ))}
+
+                {activeTdkHits.map((hit) => (
+                  <div
+                    key={`tdk-${hit.word}`}
+                    className="flex items-center justify-between gap-2 px-2 py-1 rounded text-[11px] bg-fuchsia-500/12 text-fuchsia-100 border border-fuchsia-500/30 flex-wrap"
+                  >
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      <BookOpen className="w-3 h-3 shrink-0 text-fuchsia-300" />
+                      <span>
+                        TDK: <strong className="text-white">"{hit.word}"</strong>
+                      </span>
+                      {hit.suggestions.length > 0 ? (
+                        <div className="flex items-center gap-1 flex-wrap">
+                          <span className="text-fuchsia-300/80">→</span>
+                          {hit.suggestions.map((sug) => (
+                            <button
+                              key={sug}
+                              onClick={() =>
+                                updateLine(
+                                  activeIndex,
+                                  { text: replaceWordOutsideTags(line.text, hit.word, sug) },
+                                  true
+                                )
+                              }
+                              title={`"${hit.word}" yerine "${sug}" yaz`}
+                              className="px-1.5 py-0.5 rounded bg-[#8b5cf6] hover:bg-[#7c3aed] text-white text-[10px] font-medium cursor-pointer"
+                            >
+                              {sug}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-[10px] text-fuchsia-200/75">(TDK sözlükte yok)</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() => handleLookupTdk(hit.word)}
+                        title="TDK Sözlükte anlamını kontrol et"
+                        className="px-1.5 py-0.5 rounded bg-[#241a38] hover:bg-[#32244d] text-[#d8ccf0] text-[10px] cursor-pointer"
+                      >
+                        TDK?
+                      </button>
+                      <button
+                        onClick={() => handleAddWordToDict(hit.word)}
+                        title="Bu kelimeyi özel sözlüğe ekle (bir daha uyarı vermez)"
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-200 text-[10px] cursor-pointer"
+                      >
+                        <Plus className="w-2.5 h-2.5" /> Sözlüğe Ekle
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             ) : (
               <div className="text-[11px] text-emerald-300/80 flex items-center gap-1.5 px-1">
                 <CheckCircle2 className="w-3 h-3" />
-                <span>Bu satırda yazım veya zamanlama hatası görünmüyor.</span>
+                <span>Bu satırda TDK yazım veya zamanlama hatası görünmüyor.</span>
               </div>
             )}
           </div>

@@ -67,6 +67,76 @@ const TURKISH_TYPO_MAP: Array<[RegExp, string, string]> = [
   [/\bşarz(ı|a|ım|ın)?\b/gi, 'şarj$1', 'şarz → şarj'],
   [/\bgerçekden\b/gi, 'gerçekten', 'gerçekden → gerçekten'],
   [/\bgit\s+gide\b/gi, 'gitgide', 'git gide → gitgide'],
+  // Expanded TDK Yazım Kılavuzu & GTS rules
+  [/\begzos(u|a|un|lar)?\b/gi, 'egzoz$1', 'egzos → egzoz'],
+  [/\begsoz(u|a|un|lar)?\b/gi, 'egzoz$1', 'egsoz → egzoz'],
+  [/\bstajer(i|e|in|ler|lik)?\b/gi, 'stajyer$1', 'stajer → stajyer'],
+  [/\bklavuz(u|a|un|luk)?\b/gi, 'kılavuz$1', 'klavuz → kılavuz'],
+  [/\btraş(ı|a|lı|sız)?\b/gi, 'tıraş$1', 'traş → tıraş'],
+  [/\bkıravat(ı|a|ın|lar)?\b/gi, 'kravat$1', 'kıravat → kravat'],
+  [/\blabaratuvar(ı|a|da|dan)?\b/gi, 'laboratuvar$1', 'labaratuvar → laboratuvar'],
+  [/\blaboratuar(ı|a|da|dan)?\b/gi, 'laboratuvar$1', 'laboratuar → laboratuvar'],
+  [/\bmeyva(yı|ya|lar|ları)?\b/gi, 'meyve$1', 'meyva → meyve'],
+  [/\bpoaça(yı|ya|lar)?\b/gi, 'poğaça$1', 'poaça → poğaça'],
+  [/\bsandiviç(i|e|ler)?\b/gi, 'sandviç$1', 'sandiviç → sandviç'],
+  [/\bentellektüel(i|ler|lik)?\b/gi, 'entelektüel$1', 'entellektüel → entelektüel'],
+  [/\binsiyatif(i|in|le)?\b/gi, 'inisiyatif$1', 'insiyatif → inisiyatif'],
+  [/\bkolleksiyon(u|a|lar)?\b/gi, 'koleksiyon$1', 'kolleksiyon → koleksiyon'],
+  [/\bkomidin(i|e|de|in)?\b/gi, 'komodin$1', 'komidin → komodin'],
+  [/\bkurdela(yı|ya|lar)?\b/gi, 'kurdele$1', 'kurdela → kurdele'],
+  [/\bmütevazi\b/gi, 'mütevazı', 'mütevazi → mütevazı'],
+  [/\bpardesü(yü|sü|ler)?\b/gi, 'pardösü$1', 'pardesü → pardösü'],
+  [/\bpiskopat(ı|lar|lık)?\b/gi, 'psikopat$1', 'piskopat → psikopat'],
+  [/\bpiskoloji(si|k|m)?\b/gi, 'psikoloji$1', 'piskoloji → psikoloji'],
+  [/\bproğram(ı|a|lar|da)?\b/gi, 'program$1', 'proğram → program'],
+  [/\btenefüs(ü|e|te|ten)?\b/gi, 'teneffüs$1', 'tenefüs → teneffüs'],
+  [/\bvejeteryan(lar|lık)?\b/gi, 'vejetaryen$1', 'vejeteryan → vejetaryen'],
+  [/\bzatüre\b/gi, 'zatürre', 'zatüre → zatürre'],
+  [/\bünvan(ı|a|ın|lar)?\b/gi, 'unvan$1', 'ünvan → unvan'],
+  [/\barzet(ti|tim|tin|mek|meye|miyor)?\b/gi, 'arz et$1', 'arzetmek → arz etmek'],
+  [/\bsözet(ti|tim|tin|mek|meye|miyor)?\b/gi, 'söz et$1', 'sözetmek → söz etmek'],
+  [/\bkabulet(ti|tim|tin|mek|meye|miyor)?\b/gi, 'kabul et$1', 'kabuletmek → kabul etmek'],
+  [/\bredet(ti|tim|tin|mek|meye|miyor)?\b/gi, 'reddet$1', 'redetmek → reddetmek'],
+  [/\bafet(ti|tim|tin|mek|meye|miyor)?\b/gi, 'affet$1', 'afetmek → affetmek'],
+  [/\bhiset(ti|tim|tin|mek|meye|miyor)?\b/gi, 'hisset$1', 'hisetmek → hissetmek'],
+  [/\bzanet(ti|tim|tin|mek|meye|miyor)?\b/gi, 'zannet$1', 'zanetmek → zannetmek'],
+  [/\bhalet(ti|tim|tin|mek|meye|miyor)?\b/gi, 'hallet$1', 'haletmek → halletmek'],
+  [/\bbilinç\s+altı(nı|na|nda|ndan)?\b/gi, 'bilinçaltı$1', 'bilinç altı → bilinçaltı'],
+  [/\bakşam\s+üstü\b/gi, 'akşamüstü', 'akşam üstü → akşamüstü'],
+  [/\bayak\s+üstü\b/gi, 'ayaküstü', 'ayak üstü → ayaküstü'],
+  [/\byüz\s+üstü\b/gi, 'yüzüstü', 'yüz üstü → yüzüstü'],
+  [/\bbirden\s+bire\b/gi, 'birdenbire', 'birden bire → birdenbire'],
+  [/\brast\s+gele\b/gi, 'rastgele', 'rast gele → rastgele'],
+  [/\böteyandan\b/gi, 'öte yandan', 'öteyandan → öte yandan'],
+  [/\bgündengüne\b/gi, 'günden güne', 'gündengüne → günden güne'],
+  [/\bhergün\b/gi, 'her gün', 'hergün → her gün'],
+  [/\bdemekki\b/gi, 'demek ki', 'demekki → demek ki'],
+  [/\biyiki\b/gi, 'iyi ki', 'iyiki → iyi ki'],
+  [/\byeterki\b/gi, 'yeter ki', 'yeterki → yeter ki'],
+  [/\bbelliki\b/gi, 'belli ki', 'belliki → belli ki'],
+  [/\bneyseki\b/gi, 'neyse ki', 'neyseki → neyse ki'],
+  [/\böyleki\b/gi, 'öyle ki', 'öyleki → öyle ki'],
+  [/\bhalbu\s+ki\b/gi, 'halbuki', 'halbu ki → halbuki'],
+  [/\bmadem\s+ki\b/gi, 'mademki', 'madem ki → mademki'],
+  [/\bsan\s+ki\b/gi, 'sanki', 'san ki → sanki'],
+  [/\bdeğilmi\b/gi, 'değil mi', 'değilmi → değil mi'],
+  [/\bolurmu\b/gi, 'olur mu', 'olurmu → olur mu'],
+  [/\bvarmı\b/gi, 'var mı', 'varmı → var mı'],
+  [/\byokmu\b/gi, 'yok mu', 'yokmu → yok mu'],
+  [/\böylemi\b/gi, 'öyle mi', 'öylemi → öyle mi'],
+  [/\bgerçektenmi\b/gi, 'gerçekten mi', 'gerçektenmi → gerçekten mi'],
+  [/\bciddimisin(iz)?\b/gi, 'ciddi misin$1', 'ciddimisin → ciddi misin'],
+  [/\biyimisin(iz)?\b/gi, 'iyi misin$1', 'iyimisin → iyi misin'],
+  [/\bhazırmısın(ız)?\b/gi, 'hazır mısın$1', 'hazırmısın → hazır mısın'],
+  [/\bbiliyormusun(uz)?\b/gi, 'biliyor musun$1', 'biliyormusun → biliyor musun'],
+  [/\bgeliyormusun(uz)?\b/gi, 'geliyor musun$1', 'geliyormusun → geliyor musun'],
+  [/\byapıyormusun(uz)?\b/gi, 'yapıyor musun$1', 'yapıyormusun → yapıyor musun'],
+  [/\bgördünmü\b/gi, 'gördün mü', 'gördünmü → gördün mü'],
+  [/\bduydunmu\b/gi, 'duydun mu', 'duydunmu → duydun mu'],
+  [/\boldumu\b/gi, 'oldu mu', 'oldumu → oldu mu'],
+  [/\bbittimi\b/gi, 'bitti mi', 'bittimi → bitti mi'],
+  [/\bgittimi\b/gi, 'gitti mi', 'gittimi → gitti mi'],
+  [/\bgeldimi\b/gi, 'geldi mi', 'geldimi → geldi mi'],
 ];
 
 /**
@@ -316,4 +386,30 @@ export function analyzeLineForRedakte(line: SubtitleLine): RedakteIssue[] {
   }
 
   return issues;
+}
+
+/**
+ * Replaces an exact word token outside ASS `{...}` tags and `\N`/`\n`/`\h` tokens,
+ * preserving Turkish capitalization.
+ */
+export function replaceWordOutsideTags(rawText: string, word: string, replacement: string): string {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rx = new RegExp(`(?<![A-Za-zÇĞİÖŞÜçğıöşü'’])${escaped}(?![A-Za-zÇĞİÖŞÜçğıöşü'’])`, 'g');
+  return transformOutsideTags(rawText, (seg) =>
+    seg.replace(rx, (m) => matchTurkishCase(m, replacement))
+  );
+}
+
+/**
+ * Detects whether RichPanel credit lines have mismatched start/end timestamps
+ * (e.g., Encode disappearing before Çevirmen/Redaktör).
+ */
+export function hasRichPanelTimingMismatch(events: SubtitleLine[]): boolean {
+  const panelLines = events.filter(
+    (e) => !e.isComment && (/^richpanel/i.test(e.actor) || e.style.toLowerCase() === 'richpanel')
+  );
+  if (panelLines.length < 2) return false;
+  const firstStart = panelLines[0].startMs;
+  const firstEnd = panelLines[0].endMs;
+  return panelLines.some((p) => p.startMs !== firstStart || p.endMs !== firstEnd);
 }

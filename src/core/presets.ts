@@ -236,16 +236,53 @@ export function buildRichPanelLines(cfg: RichPanelConfig, playResY = 1080): Subt
   const f1 = (v: number) => Number((v * s).toFixed(2));
 
   const hasNote = Boolean(cfg.note.trim());
+  const rows: Array<{ labelActor: string; valActor: string; label: string; value: string; color: string }> = [];
+  if (cfg.translator.trim()) {
+    rows.push({
+      labelActor: 'RichPanelL1',
+      valActor: 'RichPanelV1',
+      label: 'Çevirmen',
+      value: cfg.translator.trim(),
+      color: '&HFFFFFF&',
+    });
+  }
+  if (cfg.editor.trim()) {
+    rows.push({
+      labelActor: 'RichPanelL2',
+      valActor: 'RichPanelV2',
+      label: 'Redaktör',
+      value: cfg.editor.trim(),
+      color: '&HFFFFFF&',
+    });
+  }
+  if (cfg.encoder.trim()) {
+    rows.push({
+      labelActor: 'RichPanelL3',
+      valActor: 'RichPanelV3',
+      label: 'Encode',
+      value: cfg.encoder.trim(),
+      color: '&HFA8BA7&',
+    });
+  }
+
+  const rowStartY = 104;
+  const rowStepY = 42;
+  const rowsEndY = rowStartY + rows.length * rowStepY;
+  const noteY = rowsEndY + 10;
   const barW = Math.max(2, px(4));
   const barR = Math.max(1, Math.round(barW / 2));
-  const barH = px(hasNote ? 232 : 194);
+  const barH = px(hasNote ? noteY - 40 + 32 : Math.max(110, rowsEndY - 40 + 4));
   const lineW = px(368);
   const lineH = Math.max(1, f1(1.5));
 
+  const safeStartMs = Math.max(0, Math.round(cfg.startMs));
+  const safeEndMs = Math.max(safeStartMs + 500, Math.round(cfg.endMs));
+  const fadeTag = '\\fad(350,400)';
+
   const base = {
     isComment: false,
-    startMs: cfg.startMs,
-    endMs: cfg.endMs,
+    startMs: safeStartMs,
+    endMs: safeEndMs,
     style: 'richpanel',
     marginL: 0,
     marginR: 0,
@@ -259,65 +296,41 @@ export function buildRichPanelLines(cfg: RichPanelConfig, playResY = 1080): Subt
       id: nextLineId(),
       layer: 2,
       actor: 'RichPanelBar',
-      text: `{\\an7\\move(${px(26)},${px(40)},${px(46)},${px(40)},0,320)\\fad(350,400)\\bord${f1(1.2)}\\shad${f1(1.5)}\\blur${f1(0.4)}\\1c&HF65C8B&\\1a&H18&\\3c&H241018&\\3a&H50&\\4c&H000000&\\4a&H85&\\p1}m ${barR} 0 l ${barR} 0 b ${barR + 1} 0 ${barW} 1 ${barW} ${barR} l ${barW} ${barH - barR} b ${barW} ${barH - 1} ${barR + 1} ${barH} ${barR} ${barH} l ${barR} ${barH} b ${barR - 1} ${barH} 0 ${barH - 1} 0 ${barH - barR} l 0 ${barR} b 0 1 ${barR - 1} 0 ${barR} 0{\\p0}`,
+      text: `{\\an7\\move(${px(26)},${px(40)},${px(46)},${px(40)},0,320)${fadeTag}\\bord${f1(1.2)}\\shad${f1(1.5)}\\blur${f1(0.4)}\\1c&HF65C8B&\\1a&H18&\\3c&H241018&\\3a&H50&\\4c&H000000&\\4a&H85&\\p1}m ${barR} 0 l ${barR} 0 b ${barR + 1} 0 ${barW} 1 ${barW} ${barR} l ${barW} ${barH - barR} b ${barW} ${barH - 1} ${barR + 1} ${barH} ${barR} ${barH} l ${barR} ${barH} b ${barR - 1} ${barH} 0 ${barH - 1} 0 ${barH - barR} l 0 ${barR} b 0 1 ${barR - 1} 0 ${barR} 0{\\p0}`,
     },
     {
       ...base,
       id: nextLineId(),
       layer: 3,
       actor: 'RichPanelTitle',
-      text: `{\\an7\\move(${px(44)},${px(36)},${px(64)},${px(36)},0,320)\\fad(350,400)\\fnSpace Grotesk\\fs${Math.max(10, px(40))}\\b1\\fsp${f1(1)}\\bord${f1(2.2)}\\shad${f1(1.6)}\\blur${f1(0.5)}\\3c&H241018&\\3a&H28&\\4c&H000000&\\4a&H78&}{\\1c&HFFFFFF&}${cfg.brandLeft}{\\1c&HFA8BA7&}${cfg.brandRight}`,
+      text: `{\\an7\\move(${px(44)},${px(36)},${px(64)},${px(36)},0,320)${fadeTag}\\fnSpace Grotesk\\fs${Math.max(10, px(40))}\\b1\\fsp${f1(1)}\\bord${f1(2.2)}\\shad${f1(1.6)}\\blur${f1(0.5)}\\3c&H241018&\\3a&H28&\\4c&H000000&\\4a&H78&}{\\1c&HFFFFFF&}${cfg.brandLeft}{\\1c&HFA8BA7&}${cfg.brandRight}`,
     },
     {
       ...base,
       id: nextLineId(),
       layer: 2,
       actor: 'RichPanelLine',
-      text: `{\\an7\\move(${px(44)},${px(88)},${px(64)},${px(88)},0,320)\\fad(350,400)\\bord${f1(0.8)}\\shad0\\1c&HF65C8B&\\1a&H55&\\3c&H241018&\\3a&H80&\\p1}m 0 0 l ${lineW} 0 l ${lineW} ${lineH} l 0 ${lineH}{\\p0}`,
-    },
-    {
-      ...base,
-      id: nextLineId(),
-      layer: 3,
-      actor: 'RichPanelL1',
-      text: `{\\an7\\move(${px(44)},${px(104)},${px(64)},${px(104)},0,320)\\fad(350,400)\\fnSpace Grotesk\\fs${Math.max(8, px(27))}\\b0\\bord${f1(2)}\\shad${f1(1.2)}\\blur${f1(0.4)}\\3c&H241018&\\3a&H30&\\4c&H000000&\\4a&H80&\\1c&HF5E8EE&}Çevirmen`,
-    },
-    {
-      ...base,
-      id: nextLineId(),
-      layer: 3,
-      actor: 'RichPanelL2',
-      text: `{\\an7\\move(${px(44)},${px(146)},${px(64)},${px(146)},0,320)\\fad(350,400)\\fnSpace Grotesk\\fs${Math.max(8, px(27))}\\b0\\bord${f1(2)}\\shad${f1(1.2)}\\blur${f1(0.4)}\\3c&H241018&\\3a&H30&\\4c&H000000&\\4a&H80&\\1c&HF5E8EE&}Redaktör`,
-    },
-    {
-      ...base,
-      id: nextLineId(),
-      layer: 3,
-      actor: 'RichPanelL3',
-      text: `{\\an7\\move(${px(44)},${px(188)},${px(64)},${px(188)},0,320)\\fad(350,400)\\fnSpace Grotesk\\fs${Math.max(8, px(27))}\\b0\\bord${f1(2)}\\shad${f1(1.2)}\\blur${f1(0.4)}\\3c&H241018&\\3a&H30&\\4c&H000000&\\4a&H80&\\1c&HF5E8EE&}Encode`,
-    },
-    {
-      ...base,
-      id: nextLineId(),
-      layer: 3,
-      actor: 'RichPanelV1',
-      text: `{\\an7\\move(${px(208)},${px(104)},${px(228)},${px(104)},0,320)\\fad(350,400)\\fnSpace Grotesk\\fs${Math.max(8, px(28))}\\b1\\bord${f1(2)}\\shad${f1(1.4)}\\blur${f1(0.4)}\\3c&H241018&\\3a&H28&\\4c&H000000&\\4a&H78&\\1c&HFFFFFF&}${cfg.translator}`,
-    },
-    {
-      ...base,
-      id: nextLineId(),
-      layer: 3,
-      actor: 'RichPanelV2',
-      text: `{\\an7\\move(${px(208)},${px(146)},${px(228)},${px(146)},0,320)\\fad(350,400)\\fnSpace Grotesk\\fs${Math.max(8, px(28))}\\b1\\bord${f1(2)}\\shad${f1(1.4)}\\blur${f1(0.4)}\\3c&H241018&\\3a&H28&\\4c&H000000&\\4a&H78&\\1c&HFFFFFF&}${cfg.editor}`,
-    },
-    {
-      ...base,
-      id: nextLineId(),
-      layer: 3,
-      actor: 'RichPanelV3',
-      text: `{\\an7\\move(${px(208)},${px(188)},${px(228)},${px(188)},0,320)\\fad(350,400)\\fnSpace Grotesk\\fs${Math.max(8, px(28))}\\b1\\bord${f1(2)}\\shad${f1(1.4)}\\blur${f1(0.4)}\\3c&H241018&\\3a&H28&\\4c&H000000&\\4a&H78&\\1c&HFA8BA7&}${cfg.encoder}`,
+      text: `{\\an7\\move(${px(44)},${px(88)},${px(64)},${px(88)},0,320)${fadeTag}\\bord${f1(0.8)}\\shad0\\1c&HF65C8B&\\1a&H55&\\3c&H241018&\\3a&H80&\\p1}m 0 0 l ${lineW} 0 l ${lineW} ${lineH} l 0 ${lineH}{\\p0}`,
     },
   ];
+
+  rows.forEach((row, idx) => {
+    const y = rowStartY + idx * rowStepY;
+    lines.push({
+      ...base,
+      id: nextLineId(),
+      layer: 3,
+      actor: row.labelActor,
+      text: `{\\an7\\move(${px(44)},${px(y)},${px(64)},${px(y)},0,320)${fadeTag}\\fnSpace Grotesk\\fs${Math.max(8, px(27))}\\b0\\bord${f1(2)}\\shad${f1(1.2)}\\blur${f1(0.4)}\\3c&H241018&\\3a&H30&\\4c&H000000&\\4a&H80&\\1c&HF5E8EE&}${row.label}`,
+    });
+    lines.push({
+      ...base,
+      id: nextLineId(),
+      layer: 3,
+      actor: row.valActor,
+      text: `{\\an7\\move(${px(208)},${px(y)},${px(228)},${px(y)},0,320)${fadeTag}\\fnSpace Grotesk\\fs${Math.max(8, px(28))}\\b1\\bord${f1(2)}\\shad${f1(1.4)}\\blur${f1(0.4)}\\3c&H241018&\\3a&H28&\\4c&H000000&\\4a&H78&\\1c${row.color}}${row.value}`,
+    });
+  });
 
   if (hasNote) {
     lines.push({
@@ -325,7 +338,7 @@ export function buildRichPanelLines(cfg: RichPanelConfig, playResY = 1080): Subt
       id: nextLineId(),
       layer: 3,
       actor: 'RichPanelNote',
-      text: `{\\an7\\move(${px(44)},${px(240)},${px(64)},${px(240)},0,320)\\fad(350,400)\\fnSpace Grotesk\\fs${Math.max(7, px(23))}\\b0\\i1\\bord${f1(1.8)}\\shad${f1(1.2)}\\blur${f1(0.4)}\\3c&H241018&\\3a&H30&\\4c&H000000&\\4a&H80&\\1c&HFFE8F2&}${cfg.note}`,
+      text: `{\\an7\\move(${px(44)},${px(noteY)},${px(64)},${px(noteY)},0,320)${fadeTag}\\fnSpace Grotesk\\fs${Math.max(7, px(23))}\\b0\\i1\\bord${f1(1.8)}\\shad${f1(1.2)}\\blur${f1(0.4)}\\3c&H241018&\\3a&H30&\\4c&H000000&\\4a&H80&\\1c&HFFE8F2&}${cfg.note.trim()}`,
     });
   }
 

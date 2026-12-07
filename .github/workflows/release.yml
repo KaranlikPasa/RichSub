@@ -108,6 +108,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Write-Host $fpOut[0]
 
+          $dic = Join-Path (Get-Location) "release\win-unpacked\resources\dict\tr\index.dic"
+          if (-not (Test-Path $dic)) { Write-Error "Bundled TDK dictionary missing: $dic"; exit 1 }
+          Write-Host "Bundled TDK dictionary verified: $((Get-Item $dic).Length) bytes"
+
           $exe = Join-Path (Get-Location) "release\win-unpacked\RichSub.exe"
           Write-Host "Running Windows smoke test on $exe"
           $p = Start-Process -FilePath $exe -ArgumentList "--smoke-test","--no-sandbox","--disable-gpu" -NoNewWindow -PassThru -Wait
@@ -147,17 +151,18 @@ jobs:
       - name: Create / Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.1' }}
-          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.1' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.3' }}
+          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.3' }}
           body: |
-            ## RichSub v0.3.1 — Çoklu Pencere, Satır Kopyalama, Canlı Stil Önizleme & Aktif Satır Oynatma
+            ## RichSub v0.3.3 — TDK Sözlük Tabanlı Redakte & RichPanel Zaman Eşitleme
 
-            ### Yenilikler (`v0.3.1`)
-            - **Sadece Aktif Satırı Oynat (`[▶]` Kırmızı Tuş / `Ctrl+Space`)**: Video oynatma çubuğunda seçili satırı başından sonuna oynatıp otomatik duran kırmızı buton.
-            - **Stil Düzenlerken Video Üstünde Canlı Önizleme**: Stil Yöneticisi sağ tarafa yaslı açılır; font, boyut, renk, kontur veya galeri stili değiştirdikçe video üzerinde `libass` ile anında görürsün (`İptal` eski haline döndürür).
-            - **Çoklu Pencere (2+ RichSub Penceresi Yan Yana)**: Üst bardaki **Yeni Pencere** butonu veya `Ctrl+Shift+N` ile birden fazla bağımsız RichSub penceresi açabilme.
-            - **Satır Kopyala / Kes / Yapıştır (`Ctrl+C` / `Ctrl+X` / `Ctrl+V` & Sağ Tık)**: Birden fazla satırı kopyalayıp diğer RichSub penceresine (veya Aegisub'a) zamanlama ve tag'leriyle birebir yapıştırma.
-            - **Geliştirilmiş Redakte Algılama**: Hatalı noktalama birleşimleri (`.,`, `,.`, `!,`, `,,`), noktadan sonra eksik boşluk (`Sayende.bir...`) ve aşırı uzun bitişik kelimeler (`birharemesahipolmanın`) artık algılanıp tek tıkla düzeltiliyor.
+            ### Yenilikler (`v0.3.3`)
+            - **TDK Sözlük Tabanlı Redakte Motoru**: Uygulamaya gömülü 371.000+ köklü TDK / Türkçe sözlük (`çevrimdışı` anlık kontrol + `TDK Ara` ile canlı `sozluk.gov.tr` anlam sorgulama).
+            - **Genişletilmiş TDK Yazım Kılavuzu Kuralları**: 110+ kesin TDK yazım kuralı (`-ki` bağlacı, `-mi/-mı` soru eki, birleşik/ayrı yazımlar), tek tıkla öneri uygulama, **`+ Sözlüğe Ekle`** (özel sözlük), ve **`TDK Tara`** ile tüm bölümü tek tıkla tarama.
+            - **RichPanel Zaman Kilidi & Eşitleme**: RichPanel satırlarından herhangi birinin başlangıç/bitiş zamanı değiştiğinde tüm panel satırları (`Çevirmen`, `Redaktör`, `Encode`, çizgi, not) otomatik senkronize kalır — Encode satırı artık diğerlerinden önce kaybolmaz. Eski/uyumsuz dosyalarda tek tıkla **`Paneli Eşitle`** düzeltmesi de eklendi.
+            - **Aktif Satır Oynatma (`[▶]` / `Ctrl+Space`)**: Video oynatma tam altyazı kaybolmadan ~1 kare önce durur ve satır ekranda görünür kalır.
+            - **Sol Video Panelinde Canlı Font & Stil Önizleme**: Yazı Stilleri açıldığında aktif satırın stili otomatik seçilir; farklı stillere tıklandığında veya font/boyut değiştirildiğinde soldaki videoda anlık önizlenir.
+            - **MKV Bitmap (PGS / VobSub) Koruması**: Resim tabanlı altyazılar uyarıyla gösterilir ve tek tıkla **`Sadece Videoyu Aç`** sunulur.
 
             ### İndirmeler
             - **Windows (Kurulum — FFmpeg Dahil)**: `RichSub-Setup-*.exe`

@@ -1,6 +1,6 @@
 {
   "name": "richsub",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "RichSub — Modern ASS/SSA Altyazı Editörü (Native libass & FFmpeg)",
   "author": "AnimeRich / KaranlikPasa",
   "license": "MIT",
@@ -28,9 +28,19 @@
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
+      "node_modules/nspell/**/*",
+      "node_modules/is-buffer/**/*",
       "package.json"
     ],
     "extraResources": [
+      {
+        "from": "node_modules/dictionary-tr",
+        "to": "dict/tr",
+        "filter": [
+          "index.aff",
+          "index.dic"
+        ]
+      },
       {
         "from": "native/bin",
         "to": "native",
@@ -94,7 +104,9 @@
     }
   },
   "dependencies": {
+    "dictionary-tr": "^2.0.0",
     "lucide-react": "^0.511.0",
+    "nspell": "^2.1.5",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zustand": "^5.0.5"

@@ -40,6 +40,8 @@ interface SubtitleStoreState {
   redakteMode: boolean;
   showDiffInRedakte: boolean;
   reviewedIds: Set<string>;
+  tdkHitsByLineId: Record<string, Array<{ word: string; suggestions: string[] }>>;
+  tdkScanning: boolean;
 
   // UI Prefs
   hideTagsInGrid: boolean;
@@ -94,6 +96,7 @@ interface SubtitleStoreState {
   updateStyles: (styles: AssStyle[], baseStylesForUndo?: AssStyle[]) => void;
   addAnimeRichPresets: () => void;
   injectRichPanel: (cfg: RichPanelConfig) => void;
+  syncRichPanelTimings: () => void;
   batchUpdateEvents: (updater: (events: SubtitleLine[]) => SubtitleLine[]) => void;
 
   undo: () => void;
@@ -107,6 +110,9 @@ interface SubtitleStoreState {
   clearReference: () => void;
   toggleReviewed: (id: string) => void;
   approveAndNext: () => void;
+  setTdkHitsByLineId: (hits: Record<string, Array<{ word: string; suggestions: string[] }>>) => void;
+  setTdkHitsForLine: (lineId: string, hits: Array<{ word: string; suggestions: string[] }>) => void;
+  setTdkScanning: (scanning: boolean) => void;
 
   // UI Prefs
   setHideTagsInGrid: (hide: boolean) => void;
@@ -187,6 +193,8 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
     redakteMode: false,
     showDiffInRedakte: true,
     reviewedIds: new Set<string>(),
+    tdkHitsByLineId: {},
+    tdkScanning: false,
 
     hideTagsInGrid: true,
     syncVideoOnSelect: false,
@@ -232,6 +240,7 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
         past: [],
         future: [],
         reviewedIds: new Set<string>(),
+        tdkHitsByLineId: {},
         ...(s.redakteMode
           ? {
               referenceLines: doc.events.map((l) => ({ ...l })),
@@ -327,7 +336,26 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
         if (index < 0 || index >= state.doc.events.length) return state;
         const past = pushHistory(state, pushUndo);
         const events = state.doc.events.slice();
-        events[index] = { ...events[index], ...patch };
+        const prevLine = events[index];
+        const nextLine = { ...prevLine, ...patch };
+        events[index] = nextLine;
+
+        // Keep all RichPanel sibling lines locked in sync whenever any RichPanel line's start/end timing changes
+        const isPanel = /^richpanel/i.test(prevLine.actor) || prevLine.style.toLowerCase() === 'richpanel';
+        if (isPanel && (patch.startMs !== undefined || patch.endMs !== undefined)) {
+          for (let i = 0; i < events.length; i++) {
+            if (i === index) continue;
+            const ev = events[i];
+            if (/^richpanel/i.test(ev.actor) || ev.style.toLowerCase() === 'richpanel') {
+              events[i] = {
+                ...ev,
+                startMs: nextLine.startMs,
+                endMs: nextLine.endMs,
+              };
+            }
+          }
+        }
+
         return {
           doc: { ...state.doc, events },
           docVersion: state.docVersion + 1,
@@ -602,7 +630,9 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
         const playResY = Number(state.doc.scriptInfo['PlayResY']) || 1080;
         const panelLines = buildRichPanelLines(cfg, playResY);
         // Remove existing RichPanel* lines if re-injecting so there are no duplicates
-        const filtered = state.doc.events.filter((e) => !e.actor.startsWith('RichPanel'));
+        const filtered = state.doc.events.filter(
+          (e) => !/^richpanel/i.test(e.actor) && e.style.toLowerCase() !== 'richpanel'
+        );
         const events = [...panelLines, ...filtered];
         return {
           doc: { ...state.doc, styles, events },
@@ -616,6 +646,54 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
             timeMs: cfg.startMs + 600,
             seq: (state.seekRequest?.seq ?? 0) + 1,
           },
+        };
+      });
+    },
+
+    syncRichPanelTimings: () => {
+      set((state) => {
+        const panelLines = state.doc.events.filter(
+          (e) => !e.isComment && (/^richpanel/i.test(e.actor) || e.style.toLowerCase() === 'richpanel')
+        );
+        if (panelLines.length < 2) return state;
+
+        // Pick canonical startMs (most common, tie-break earliest) and endMs (most common, tie-break latest)
+        const startCounts = new Map<number, number>();
+        const endCounts = new Map<number, number>();
+        const fadCounts = new Map<string, number>();
+        for (const p of panelLines) {
+          startCounts.set(p.startMs, (startCounts.get(p.startMs) ?? 0) + 1);
+          endCounts.set(p.endMs, (endCounts.get(p.endMs) ?? 0) + 1);
+          const fm = /\\fad\(\s*\d+\s*,\s*\d+\s*\)/.exec(p.text);
+          if (fm) fadCounts.set(fm[0], (fadCounts.get(fm[0]) ?? 0) + 1);
+        }
+
+        const canonicalStart = Array.from(startCounts.entries()).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+        const canonicalEnd = Array.from(endCounts.entries()).sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
+        const canonicalFad =
+          fadCounts.size > 0
+            ? Array.from(fadCounts.entries()).sort((a, b) => b[1] - a[1])[0][0]
+            : null;
+
+        const past = pushHistory(state, true);
+        const events = state.doc.events.map((ev) => {
+          if (ev.isComment || (!/^richpanel/i.test(ev.actor) && ev.style.toLowerCase() !== 'richpanel')) {
+            return ev;
+          }
+          let text = ev.text;
+          if (canonicalFad && /\\fad\(\s*\d+\s*,\s*\d+\s*\)/.test(text)) {
+            text = text.replace(/\\fad\(\s*\d+\s*,\s*\d+\s*\)/, canonicalFad);
+          }
+          return { ...ev, startMs: canonicalStart, endMs: Math.max(canonicalStart + 500, canonicalEnd), text };
+        });
+
+        return {
+          doc: { ...state.doc, events },
+          docVersion: state.docVersion + 1,
+          dirty: true,
+          past,
+          future: [],
+          toast: 'Tüm RichPanel satırlarının zamanları eşitlendi!',
         };
       });
     },
@@ -717,6 +795,16 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
         else next.add(id);
         return { reviewedIds: next };
       }),
+
+    setTdkHitsByLineId: (hits) => set({ tdkHitsByLineId: hits }),
+    setTdkHitsForLine: (lineId, hits) =>
+      set((s) => {
+        const next = { ...s.tdkHitsByLineId };
+        if (hits.length === 0) delete next[lineId];
+        else next[lineId] = hits;
+        return { tdkHitsByLineId: next };
+      }),
+    setTdkScanning: (scanning) => set({ tdkScanning: scanning }),
 
     approveAndNext: () => {
       const state = get();

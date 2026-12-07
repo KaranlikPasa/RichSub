@@ -633,8 +633,8 @@ export const AudioTimeline: React.FC = () => {
           {activeLine && (
             <>
               <button
-                onClick={() => requestPlayRange(activeLine.startMs, activeLine.endMs)}
-                title="Seçili Satırı Dinle"
+                onClick={() => requestPlayRange(activeLine.startMs, activeLine.endMs, true)}
+                title="Seçili Satırı Dinle (altyazı kaybolmadan hemen önce durur)"
                 className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-medium cursor-pointer"
               >
                 <Play className="w-3 h-3" /> Çal

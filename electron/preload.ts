@@ -16,6 +16,7 @@ export interface SubtitleStreamInfo {
   language: string;
   title: string;
   isDefault: boolean;
+  isBitmap: boolean;
 }
 
 export interface DiscordRpcSettings {

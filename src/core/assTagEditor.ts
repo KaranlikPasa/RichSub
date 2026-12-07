@@ -124,3 +124,14 @@ export function readLeadingTag(
 
   return m ? m[1] : null;
 }
+
+export function removeLeadingTag(
+  text: string,
+  tagName: 'fn' | 'fs'
+): string {
+  const { hasBlock, blockInner, rest } = splitLeadingBlock(text);
+  if (!hasBlock) return text;
+  const pattern = tagName === 'fn' ? /\\fn[^\\}]*/g : /\\fs\d+(?:\.\d+)?/g;
+  const cleaned = blockInner.replace(pattern, '');
+  return cleaned ? `{${cleaned}}${rest}` : rest;
+}

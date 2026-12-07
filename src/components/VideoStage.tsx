@@ -57,7 +57,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
   const renderInFlightRef = useRef(false);
   const pendingRenderRef = useRef<{ timeMs: number; force: boolean } | null>(null);
   const assReadyRef = useRef(false);
-  const playStopAtMsRef = useRef<number | null>(null);
+  const playStopRef = useRef<{ stopMs: number; keepVisible: boolean } | null>(null);
   const draggingPosRef = useRef(false);
 
   const [assAvailable, setAssAvailable] = useState(true);
@@ -125,6 +125,23 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
     }
   }, []);
 
+  const serializeForLibass = useCallback(() => {
+    const st = useSubtitleStore.getState();
+    const ov = st.renderPreviewOverride;
+    if (!ov || ov.lineIndex < 0 || ov.lineIndex >= st.doc.events.length) {
+      return serializeAss(st.doc);
+    }
+    const events = st.doc.events.map((ev, idx) => {
+      if (idx !== ov.lineIndex) return ev;
+      return {
+        ...ev,
+        style: ov.styleName ?? ev.style,
+        text: ov.text ?? ev.text,
+      };
+    });
+    return serializeAss({ ...st.doc, events });
+  }, []);
+
   // Init libass whenever render resolution changes
   useEffect(() => {
     let cancelled = false;
@@ -136,7 +153,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
       if (!avail) return;
 
       await window.richsub.assInit(renderSize.w, renderSize.h);
-      const serialized = serializeAss(useSubtitleStore.getState().doc);
+      const serialized = serializeForLibass();
       await window.richsub.assLoadTrack(serialized);
       assReadyRef.current = true;
       if (!cancelled) {
@@ -146,14 +163,14 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
     return () => {
       cancelled = true;
     };
-  }, [renderSize.w, renderSize.h, drawSubtitleAt]);
+  }, [renderSize.w, renderSize.h, drawSubtitleAt, serializeForLibass]);
 
   // Reload ASS track into native libass on document changes (fast 45ms debounce during typing)
   useEffect(() => {
     if (!assReadyRef.current || !window.richsub) return;
     const timer = window.setTimeout(async () => {
       try {
-        const assText = serializeAss(useSubtitleStore.getState().doc);
+        const assText = serializeForLibass();
         await window.richsub.assLoadTrack(assText);
         drawSubtitleAt(useSubtitleStore.getState().currentTimeMs, true);
       } catch (err) {
@@ -161,12 +178,12 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
       }
     }, 45);
     return () => window.clearTimeout(timer);
-  }, [docVersion, drawSubtitleAt]);
+  }, [docVersion, drawSubtitleAt, serializeForLibass]);
 
   // Handle external seek requests
   useEffect(() => {
     if (!seekRequest) return;
-    playStopAtMsRef.current = null;
+    playStopRef.current = null;
     const v = videoRef.current;
     if (v && videoStreamUrl) {
       v.currentTime = seekRequest.timeMs / 1000;
@@ -174,33 +191,60 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
     drawSubtitleAt(seekRequest.timeMs, true);
   }, [seekRequest, videoStreamUrl, drawSubtitleAt]);
 
-  // Handle exact range playback requests from AudioTimeline (e.g., Play Selection / Before / After)
+  // Handle exact range playback requests (Play Active Line / AudioTimeline)
   useEffect(() => {
     if (!playRangeRequest) return;
-    playStopAtMsRef.current = playRangeRequest.endMs;
+    const { startMs, endMs, keepVisible } = playRangeRequest;
+    const frameMarginMs = Math.max(48, Math.round(1000 / (fps || 23.976)) + 12);
+    const dur = Math.max(0, endMs - startMs);
+    const stopMs = keepVisible
+      ? dur > frameMarginMs * 2
+        ? endMs - frameMarginMs
+        : Math.max(startMs, endMs - Math.max(15, Math.floor(dur / 4)))
+      : endMs;
+
+    playStopRef.current = { stopMs, keepVisible: Boolean(keepVisible) };
     const v = videoRef.current;
     if (v && videoStreamUrl) {
-      v.currentTime = playRangeRequest.startMs / 1000;
+      v.currentTime = startMs / 1000;
       v.play().catch(() => {});
       setIsPlaying(true);
     } else {
-      setCurrentTimeMs(playRangeRequest.startMs);
+      setCurrentTimeMs(startMs);
       setIsPlaying(true);
     }
-    drawSubtitleAt(playRangeRequest.startMs, true);
-  }, [playRangeRequest, videoStreamUrl, setIsPlaying, setCurrentTimeMs, drawSubtitleAt]);
+    drawSubtitleAt(startMs, true);
+  }, [playRangeRequest, fps, videoStreamUrl, setIsPlaying, setCurrentTimeMs, drawSubtitleAt]);
 
-  // Stop playback precisely when playRangeRequest endMs is reached
-  useEffect(() => {
-    const stopAt = playStopAtMsRef.current;
-    if (stopAt === null || !isPlaying) return;
-    if (currentTimeMs >= stopAt) {
-      playStopAtMsRef.current = null;
+  const checkRangeStop = useCallback(
+    (tMs: number): boolean => {
+      const stop = playStopRef.current;
+      if (!stop) return false;
+      if (tMs < stop.stopMs) return false;
+
+      playStopRef.current = null;
       const v = videoRef.current;
       if (v && !v.paused) v.pause();
+
+      if (stop.keepVisible) {
+        const parkMs = stop.stopMs;
+        if (v && videoStreamUrl && Math.abs(v.currentTime * 1000 - parkMs) > 8) {
+          v.currentTime = parkMs / 1000;
+        }
+        setCurrentTimeMs(parkMs);
+        drawSubtitleAt(parkMs, true);
+      }
       setIsPlaying(false);
-    }
-  }, [currentTimeMs, isPlaying, setIsPlaying]);
+      return true;
+    },
+    [videoStreamUrl, setCurrentTimeMs, setIsPlaying, drawSubtitleAt]
+  );
+
+  // Fallback check if currentTimeMs updated outside rVFC
+  useEffect(() => {
+    if (!isPlaying || !playStopRef.current) return;
+    checkRangeStop(currentTimeMs);
+  }, [currentTimeMs, isPlaying, checkRangeStop]);
 
   // Direct click / drag positioning on video stage (\pos(x,y))
   const applyPosFromPointer = useCallback(
@@ -256,8 +300,10 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
     const onVideoFrame = (_now: number, meta?: { mediaTime?: number }) => {
       if (!active) return;
       const tMs = Math.round(((meta?.mediaTime ?? v.currentTime) || 0) * 1000);
-      setCurrentTimeMs(tMs);
-      drawSubtitleAt(tMs, false);
+      if (!checkRangeStop(tMs)) {
+        setCurrentTimeMs(tMs);
+        drawSubtitleAt(tMs, false);
+      }
       if ('requestVideoFrameCallback' in v) {
         rafHandle = (v as any).requestVideoFrameCallback(onVideoFrame);
       }
@@ -273,7 +319,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
         (v as any).cancelVideoFrameCallback(rafHandle);
       }
     };
-  }, [videoStreamUrl, setCurrentTimeMs, drawSubtitleAt]);
+  }, [videoStreamUrl, setCurrentTimeMs, drawSubtitleAt, checkRangeStop]);
 
   // Dummy playback timer when no video is loaded
   useEffect(() => {
@@ -284,6 +330,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
       const dt = (now - last) * playbackRate;
       last = now;
       const cur = useSubtitleStore.getState().currentTimeMs + dt;
+      if (checkRangeStop(cur)) return;
       if (cur >= effectiveDurationMs) {
         setIsPlaying(false);
         setCurrentTimeMs(0);
@@ -296,7 +343,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [videoStreamUrl, isPlaying, playbackRate, effectiveDurationMs, setCurrentTimeMs, setIsPlaying, drawSubtitleAt]);
+  }, [videoStreamUrl, isPlaying, playbackRate, effectiveDurationMs, setCurrentTimeMs, setIsPlaying, drawSubtitleAt, checkRangeStop]);
 
   // Sync volume & playback rate
   useEffect(() => {
@@ -368,7 +415,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
       const detail = (e as CustomEvent<string>).detail;
       if (detail === 'toggle-play') togglePlay();
       else if (detail === 'pause') {
-        playStopAtMsRef.current = null;
+        playStopRef.current = null;
         const v = videoRef.current;
         if (v && !v.paused) v.pause();
         setIsPlaying(false);
@@ -428,8 +475,9 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
               }}
               onTimeUpdate={(e) => {
                 const vid = e.currentTarget;
+                const tMs = Math.round(vid.currentTime * 1000);
+                if (checkRangeStop(tMs)) return;
                 if (typeof (vid as { requestVideoFrameCallback?: unknown }).requestVideoFrameCallback !== 'function') {
-                  const tMs = Math.round(vid.currentTime * 1000);
                   setCurrentTimeMs(tMs);
                   drawSubtitleAt(tMs, false);
                 }
@@ -593,8 +641,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
 
             {activeLine && (
               <button
-                onClick={() => requestPlayRange(activeLine.startMs, activeLine.endMs)}
-                title="Sadece Seçili Satırı Oynat (Ctrl+Space)"
+                onClick={() => requestPlayRange(activeLine.startMs, activeLine.endMs, true)}
+                title="Sadece Seçili Satırı Oynat — Altyazı kaybolmadan hemen önce durur (Ctrl+Space)"
                 className="h-7 px-2 flex items-center justify-center gap-0.5 rounded-md bg-rose-600/90 hover:bg-rose-500 text-white font-mono-code text-[11px] font-bold transition cursor-pointer shadow-sm shadow-rose-900/40"
               >
                 <span className="opacity-80">[</span>

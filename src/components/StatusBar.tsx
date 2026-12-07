@@ -28,8 +28,8 @@ export const StatusBar: React.FC = () => {
   const resY = doc.scriptInfo['PlayResY'] || '1080';
 
   return (
-    <footer className="h-6 bg-[#100b1a] border-t border-[#261d38] px-3 flex items-center justify-between text-[11px] text-[#8d7fa8] shrink-0 select-none">
-      <div className="flex items-center gap-3">
+    <footer className="h-6 bg-[#100b1a] border-t border-[#261d38] px-3 flex items-center justify-between gap-3 text-[11px] text-[#8d7fa8] shrink-0 select-none overflow-hidden">
+      <div className="flex items-center gap-3 shrink-0 whitespace-nowrap">
         <span>
           Satır <strong className="text-[#e9e0f8]">{activeIndex + 1}</strong> / {doc.events.length}
         </span>
@@ -44,16 +44,18 @@ export const StatusBar: React.FC = () => {
         )}
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 min-w-0 justify-end">
         {toast && (
-          <span className="text-[#f472b6] font-medium">{toast}</span>
+          <span title={toast} className="text-[#f472b6] font-medium truncate max-w-[46vw]">
+            {toast}
+          </span>
         )}
         {lastAutosaveAt && (
-          <span className="text-[#6e608a]">
+          <span className="text-[#6e608a] shrink-0">
             Oto-kayıt: {new Date(lastAutosaveAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
           </span>
         )}
-        <span className="hidden xl:inline text-[#6e608a]">
+        <span className="hidden xl:inline text-[#6e608a] shrink-0">
           Ctrl+1/2: Git · Ctrl+3/4: Zaman Al · Shift+←/→: Keyframe
         </span>
       </div>

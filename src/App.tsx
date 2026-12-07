@@ -328,7 +328,8 @@ export const App: React.FC = () => {
           }
         }
       } catch (err) {
-        setToast(`Altyazı çıkarılamadı: ${(err as Error).message}`);
+        const msg = (err as Error).message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/i, '');
+        setToast(`Altyazı çıkarılamadı: ${msg}`);
       }
     },
     [mkvModal, loadDocument, loadReferenceLines, loadVideoFile, setToast]
@@ -365,7 +366,7 @@ export const App: React.FC = () => {
         e.preventDefault();
         const st = useSubtitleStore.getState();
         const active = st.doc.events[st.activeIndex];
-        if (active) st.requestPlayRange(active.startMs, active.endMs);
+        if (active) st.requestPlayRange(active.startMs, active.endMs, true);
         return;
       }
       if (ctrl && !inInput && e.key.toLowerCase() === 'c') {
@@ -697,6 +698,15 @@ export const App: React.FC = () => {
           mode={mkvModal.mode}
           onClose={() => setMkvModal(null)}
           onSelect={handleMkvTrackSelected}
+          onLoadVideoOnly={
+            mkvModal.mode === 'subtitle'
+              ? () => {
+                  const filePath = mkvModal.probe.filePath;
+                  setMkvModal(null);
+                  loadVideoFile(filePath);
+                }
+              : undefined
+          }
         />
       )}
       {shiftOpen && <ShiftTimesModal onClose={() => setShiftOpen(false)} />}

@@ -18,6 +18,20 @@ export function resolveFfmpegBin(name: 'ffmpeg' | 'ffprobe'): string {
   return exe;
 }
 
+const BITMAP_SUBTITLE_CODECS = new Set([
+  'hdmv_pgs_subtitle',
+  'pgssub',
+  'dvd_subtitle',
+  'vobsub',
+  'dvb_subtitle',
+  'xsub',
+]);
+
+export function isBitmapSubtitleCodec(codec: string): boolean {
+  const c = (codec || '').toLowerCase().trim();
+  return BITMAP_SUBTITLE_CODECS.has(c) || c.includes('pgs') || c.includes('dvd_sub') || c.includes('dvb_sub');
+}
+
 export interface SubtitleStreamInfo {
   streamIndex: number;
   subIndex: number;
@@ -25,6 +39,7 @@ export interface SubtitleStreamInfo {
   language: string;
   title: string;
   isDefault: boolean;
+  isBitmap: boolean;
 }
 
 export interface FontAttachmentInfo {
@@ -122,13 +137,15 @@ export async function probeMedia(filePath: string): Promise<MediaProbeInfo> {
   let subCounter = 0;
   for (const s of streams) {
     if (s.codec_type === 'subtitle') {
+      const codec = s.codec_name || 'unknown';
       subtitleStreams.push({
         streamIndex: s.index,
         subIndex: subCounter++,
-        codec: s.codec_name || 'unknown',
+        codec,
         language: s.tags?.language || 'und',
         title: s.tags?.title || '',
         isDefault: Boolean(s.disposition?.default),
+        isBitmap: isBitmapSubtitleCodec(codec),
       });
     }
   }
@@ -171,7 +188,13 @@ export async function probeMedia(filePath: string): Promise<MediaProbeInfo> {
 }
 
 export async function extractSubtitleTrack(mkvPath: string, streamIndex: number, codec: string): Promise<{ content: string; format: 'ass' | 'srt' }> {
-  const isAss = codec === 'ass' || codec === 'ssa';
+  if (isBitmapSubtitleCodec(codec)) {
+    throw new Error(
+      `Bu altyazı izi (${codec.toUpperCase()}) resim/bitmap tabanlıdır (Blu-ray PGS / DVD VobSub). Metin (.ass/.srt) olarak doğrudan çıkarılamaz; önce OCR (örn. Subtitle Edit) ile metne çevrilmesi gerekir.`
+    );
+  }
+  const lower = (codec || '').toLowerCase();
+  const isAss = lower === 'ass' || lower === 'ssa';
   const outFormat = isAss ? 'ass' : 'srt';
   const { stdout, stderr, code } = await runProcessCapture('ffmpeg', [
     '-v', 'error',
@@ -181,7 +204,12 @@ export async function extractSubtitleTrack(mkvPath: string, streamIndex: number,
     'pipe:1',
   ]);
   if (code !== 0) {
-    throw new Error(`Altyazı izi çıkarılamadı: ${stderr}`);
+    if (/only possible from text to text or bitmap to bitmap/i.test(stderr)) {
+      throw new Error(
+        `Bu altyazı izi (${codec.toUpperCase()}) resim/bitmap tabanlıdır ve metin (.ass/.srt) olarak doğrudan çıkarılamaz. Önce OCR yapılması gerekir.`
+      );
+    }
+    throw new Error(`Altyazı izi çıkarılamadı: ${stderr.trim()}`);
   }
   return { content: stdout, format: outFormat };
 }

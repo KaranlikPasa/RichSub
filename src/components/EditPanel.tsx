@@ -63,6 +63,8 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
   const insertLine = useSubtitleStore((s) => s.insertLine);
   const selectIndex = useSubtitleStore((s) => s.selectIndex);
   const stepActiveLine = useSubtitleStore((s) => s.stepActiveLine);
+  const requestSeek = useSubtitleStore((s) => s.requestSeek);
+  const setRenderPreviewOverride = useSubtitleStore((s) => s.setRenderPreviewOverride);
   const setShowDiffInRedakte = useSubtitleStore((s) => s.setShowDiffInRedakte);
   const approveAndNext = useSubtitleStore((s) => s.approveAndNext);
 
@@ -203,10 +205,31 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
     });
   };
 
+  const closeFnPopover = () => {
+    setFnOpen(false);
+    setRenderPreviewOverride(null);
+  };
+
+  const previewFnFs = (nextFont: string, nextSize: string) => {
+    if (!line) return;
+    let preview = line.text;
+    if (nextFont.trim()) preview = upsertLeadingTag(preview, 'fn', nextFont.trim());
+    if (nextSize.trim() && Number(nextSize) > 0) preview = upsertLeadingTag(preview, 'fs', String(Number(nextSize)));
+    setRenderPreviewOverride({ lineIndex: activeIndex, text: preview });
+    const st = useSubtitleStore.getState();
+    if (st.currentTimeMs < line.startMs || st.currentTimeMs >= line.endMs) {
+      requestSeek(Math.round((line.startMs + line.endMs) / 2));
+    }
+  };
+
   const openFnPopover = () => {
+    if (fnOpen) {
+      closeFnPopover();
+      return;
+    }
     setFnDraft(readLeadingTag(line.text, 'fn') || activeStyleObj?.fontname || 'Open Sans SemiBold');
     setFsDraft(readLeadingTag(line.text, 'fs') || String(activeStyleObj?.fontsize || 68));
-    setFnOpen((o) => !o);
+    setFnOpen(true);
   };
 
   const applyFnFs = (applyFont: boolean, applySize: boolean) => {
@@ -217,6 +240,7 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
     if (applySize && fsDraft.trim() && Number(fsDraft) > 0) {
       next = upsertLeadingTag(next, 'fs', String(Number(fsDraft)));
     }
+    setRenderPreviewOverride(null);
     updateLine(activeIndex, { text: next }, true);
     setFnOpen(false);
   };
@@ -401,7 +425,7 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
 
               {fnOpen && (
                 <>
-                  <div className="fixed inset-0 z-30" onClick={() => setFnOpen(false)} />
+                  <div className="fixed inset-0 z-30" onClick={closeFnPopover} />
                   <div className="absolute left-0 top-8 z-40 w-72 rounded-xl bg-[#191227] border border-[#3a2a5c] shadow-2xl p-3 space-y-2.5 text-xs">
                     <div className="font-semibold text-white">Satıra Özel Font &amp; Boyut (\fn / \fs)</div>
 
@@ -409,7 +433,11 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
                       <span className="text-[11px] text-[#9b8eb3]">Yazı Tipi (\fn)</span>
                       <select
                         value={fnDraft}
-                        onChange={(e) => setFnDraft(e.target.value)}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setFnDraft(v);
+                          previewFnFs(v, fsDraft);
+                        }}
                         className="w-full px-2 py-1.5 rounded bg-[#0e0a16] border border-[#32244e] text-white outline-none cursor-pointer"
                       >
                         {!systemFonts.includes(fnDraft) && !orderedFonts.rec.includes(fnDraft) && (
@@ -436,7 +464,11 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
                           min={10}
                           max={140}
                           value={Number(fsDraft) || 48}
-                          onChange={(e) => setFsDraft(e.target.value)}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setFsDraft(v);
+                            previewFnFs(fnDraft, v);
+                          }}
                           className="flex-1 accent-[#8b5cf6]"
                         />
                         <input
@@ -444,7 +476,11 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
                           min={6}
                           max={300}
                           value={fsDraft}
-                          onChange={(e) => setFsDraft(e.target.value)}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setFsDraft(v);
+                            previewFnFs(fnDraft, v);
+                          }}
                           className="w-16 px-2 py-1 rounded bg-[#0e0a16] border border-[#32244e] text-white font-mono-code text-center outline-none"
                         />
                       </div>

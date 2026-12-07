@@ -64,7 +64,8 @@ interface SubtitleStoreState {
   isPlaying: boolean;
   videoLoading: { active: boolean; percent: number; stage: string };
   seekRequest: { timeMs: number; seq: number } | null;
-  playRangeRequest: { startMs: number; endMs: number; seq: number } | null;
+  playRangeRequest: { startMs: number; endMs: number; keepVisible?: boolean; seq: number } | null;
+  renderPreviewOverride: { lineIndex: number; styleName?: string; text?: string } | null;
 
   // Toast / Status message
   toast: string | null;
@@ -132,7 +133,8 @@ interface SubtitleStoreState {
   setCurrentTimeMs: (ms: number) => void;
   setIsPlaying: (playing: boolean) => void;
   requestSeek: (timeMs: number) => void;
-  requestPlayRange: (startMs: number, endMs: number) => void;
+  requestPlayRange: (startMs: number, endMs: number, keepVisible?: boolean) => void;
+  setRenderPreviewOverride: (override: { lineIndex: number; styleName?: string; text?: string } | null) => void;
 }
 
 const MAX_UNDO = 60;
@@ -208,6 +210,7 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
     videoLoading: { active: false, percent: 0, stage: '' },
     seekRequest: null,
     playRangeRequest: null,
+    renderPreviewOverride: null,
 
     toast: null,
 
@@ -785,14 +788,20 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
         currentTimeMs: Math.max(0, timeMs),
         seekRequest: { timeMs: Math.max(0, timeMs), seq: (s.seekRequest?.seq ?? 0) + 1 },
       })),
-    requestPlayRange: (startMs, endMs) =>
+    requestPlayRange: (startMs, endMs, keepVisible = false) =>
       set((s) => ({
         currentTimeMs: Math.max(0, startMs),
         playRangeRequest: {
           startMs: Math.max(0, startMs),
           endMs: Math.max(startMs + 50, endMs),
+          keepVisible,
           seq: (s.playRangeRequest?.seq ?? 0) + 1,
         },
+      })),
+    setRenderPreviewOverride: (override) =>
+      set((s) => ({
+        renderPreviewOverride: override,
+        docVersion: s.docVersion + 1,
       })),
   };
 });

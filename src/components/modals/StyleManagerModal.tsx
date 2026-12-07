@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, Eye, Palette, Plus, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Eye, Palette, Plus, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { AssStyle, createDefaultStyle } from '../../core/assParser';
+import { readLeadingTag, removeLeadingTag } from '../../core/assTagEditor';
 import { RECOMMENDED_SUBTITLE_FONTS, RICHSUB_STYLE_PRESETS } from '../../core/presets';
 import { assColorToHex, hexToAssColor } from '../../core/timeUtils';
 import { useSubtitleStore } from '../../store/useSubtitleStore';
@@ -13,15 +14,37 @@ const ALIGN_GRID = [7, 8, 9, 4, 5, 6, 1, 2, 3];
 
 export const StyleManagerModal: React.FC<StyleManagerModalProps> = ({ onClose }) => {
   const storeStyles = useSubtitleStore((s) => s.doc.styles);
+  const events = useSubtitleStore((s) => s.doc.events);
+  const activeIndex = useSubtitleStore((s) => s.activeIndex);
   const previewStyles = useSubtitleStore((s) => s.previewStyles);
+  const setRenderPreviewOverride = useSubtitleStore((s) => s.setRenderPreviewOverride);
   const updateStyles = useSubtitleStore((s) => s.updateStyles);
+  const updateLine = useSubtitleStore((s) => s.updateLine);
+  const selectIndex = useSubtitleStore((s) => s.selectIndex);
+  const requestSeek = useSubtitleStore((s) => s.requestSeek);
   const setToast = useSubtitleStore((s) => s.setToast);
+
+  const activeLine = events[activeIndex] ?? null;
 
   const initialStylesRef = useRef<AssStyle[]>(storeStyles.map((s) => ({ ...s })));
   const [styles, setStyles] = useState<AssStyle[]>(() => storeStyles.map((s) => ({ ...s })));
-  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [selectedIdx, setSelectedIdx] = useState<number>(() => {
+    if (activeLine) {
+      const idx = storeStyles.findIndex((s) => s.name === activeLine.style);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  });
   const [tab, setTab] = useState<'script' | 'gallery'>('script');
   const [systemFonts, setSystemFonts] = useState<string[]>(RECOMMENDED_SUBTITLE_FONTS);
+
+  const styleUsageCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const ev of events) {
+      map.set(ev.style, (map.get(ev.style) ?? 0) + 1);
+    }
+    return map;
+  }, [events]);
 
   useEffect(() => {
     window.richsub?.listSystemFonts?.().then((fonts) => {
@@ -29,17 +52,43 @@ export const StyleManagerModal: React.FC<StyleManagerModalProps> = ({ onClose })
     }).catch(() => {});
   }, []);
 
-  // Live real-time video preview via libass on every style edit!
+  const ensureActiveLineVisible = () => {
+    const st = useSubtitleStore.getState();
+    const ev = st.doc.events[st.activeIndex];
+    if (!ev) return;
+    if (st.currentTimeMs < ev.startMs || st.currentTimeMs >= ev.endMs) {
+      requestSeek(Math.round((ev.startMs + ev.endMs) / 2));
+    }
+  };
+
+  // Live real-time video preview via libass on every style edit & style selection!
   useEffect(() => {
     previewStyles(styles);
-  }, [styles, previewStyles]);
+    const cur = styles[selectedIdx];
+    const st = useSubtitleStore.getState();
+    const ev = st.doc.events[st.activeIndex];
+    if (cur && ev && cur.name !== ev.style) {
+      setRenderPreviewOverride({ lineIndex: st.activeIndex, styleName: cur.name });
+    } else {
+      setRenderPreviewOverride(null);
+    }
+  }, [styles, selectedIdx, activeIndex, previewStyles, setRenderPreviewOverride]);
+
+  // Always clear transient style preview override on unmount
+  useEffect(() => {
+    return () => {
+      setRenderPreviewOverride(null);
+    };
+  }, [setRenderPreviewOverride]);
 
   const handleCancel = () => {
+    setRenderPreviewOverride(null);
     previewStyles(initialStylesRef.current);
     onClose();
   };
 
   const current = styles[selectedIdx];
+  const activeInlineFn = activeLine ? readLeadingTag(activeLine.text, 'fn') : null;
 
   const orderedFonts = useMemo(() => {
     const rec = RECOMMENDED_SUBTITLE_FONTS.filter((f) => systemFonts.includes(f) || f === 'Open Sans SemiBold');
@@ -49,6 +98,31 @@ export const StyleManagerModal: React.FC<StyleManagerModalProps> = ({ onClose })
 
   const patchCurrent = (patch: Partial<AssStyle>) => {
     setStyles((prev) => prev.map((s, i) => (i === selectedIdx ? { ...s, ...patch } : s)));
+    ensureActiveLineVisible();
+  };
+
+  const handleSelectStyle = (idx: number) => {
+    setSelectedIdx(idx);
+    ensureActiveLineVisible();
+  };
+
+  const handleAssignToActiveLine = () => {
+    if (!current || !activeLine) return;
+    updateStyles(styles, initialStylesRef.current);
+    initialStylesRef.current = styles.map((s) => ({ ...s }));
+    updateLine(activeIndex, { style: current.name }, true);
+    setRenderPreviewOverride(null);
+    setToast(`Satır #${activeIndex + 1} "${current.name}" stiline atandı`);
+  };
+
+  const handleJumpToStyleLine = () => {
+    if (!current) return;
+    const idx = events.findIndex((ev) => !ev.isComment && ev.style === current.name);
+    if (idx >= 0) {
+      selectIndex(idx, { seekVideo: true });
+      const ev = events[idx];
+      requestSeek(Math.round((ev.startMs + ev.endMs) / 2));
+    }
   };
 
   const handleAdd = () => {
@@ -111,6 +185,7 @@ export const StyleManagerModal: React.FC<StyleManagerModalProps> = ({ onClose })
   };
 
   const handleSave = () => {
+    setRenderPreviewOverride(null);
     updateStyles(styles, initialStylesRef.current);
     setToast('Stiller kaydedildi');
     onClose();
@@ -274,28 +349,84 @@ export const StyleManagerModal: React.FC<StyleManagerModalProps> = ({ onClose })
               </div>
 
               <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
-                {styles.map((s, idx) => (
-                  <button
-                    key={`${s.name}-${idx}`}
-                    onClick={() => setSelectedIdx(idx)}
-                    className={`w-full text-left px-2.5 py-2 rounded-md text-xs transition cursor-pointer ${
-                      idx === selectedIdx
-                        ? 'bg-[#8b5cf6]/30 text-white border border-[#8b5cf6]/60'
-                        : 'text-[#b5a7cf] hover:bg-[#1c142e]'
-                    }`}
-                  >
-                    <div className="font-medium truncate">{s.name}</div>
-                    <div className="text-[10px] text-[#7c6e98] truncate">
-                      {s.fontname} · {s.fontsize}pt
-                    </div>
-                  </button>
-                ))}
+                {styles.map((s, idx) => {
+                  const isActiveStyle = activeLine?.style === s.name;
+                  const count = styleUsageCounts.get(s.name) ?? 0;
+                  return (
+                    <button
+                      key={`${s.name}-${idx}`}
+                      onClick={() => handleSelectStyle(idx)}
+                      className={`w-full text-left px-2.5 py-2 rounded-md text-xs transition cursor-pointer ${
+                        idx === selectedIdx
+                          ? 'bg-[#8b5cf6]/30 text-white border border-[#8b5cf6]/60'
+                          : 'text-[#b5a7cf] hover:bg-[#1c142e]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-medium truncate">{s.name}</span>
+                        {isActiveStyle && (
+                          <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-medium shrink-0">
+                            Aktif
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-[#7c6e98] truncate">
+                        {s.fontname} · {s.fontsize}pt · {count} satır
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             {/* Right Editor */}
             {current && (
-              <div className="flex-1 p-4 overflow-y-auto space-y-4 text-xs">
+              <div className="flex-1 p-4 overflow-y-auto space-y-3.5 text-xs">
+                {/* Live Video Preview Sync Bar */}
+                {activeLine && current.name !== activeLine.style && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#8b5cf6]/15 border border-[#8b5cf6]/40 text-[11px] text-[#e9e0f8]">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Eye className="w-3.5 h-3.5 text-[#c4b5fd] shrink-0" />
+                      <span className="truncate">
+                        Sol videoda Satır #{activeIndex + 1} üzerinde <strong>{current.name}</strong> önizleniyor
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {(styleUsageCounts.get(current.name) ?? 0) > 0 && (
+                        <button
+                          onClick={handleJumpToStyleLine}
+                          className="px-2 py-0.5 rounded bg-[#1f1733] hover:bg-[#2d214a] text-[#d8ccf0] border border-[#3a2a5c] cursor-pointer"
+                        >
+                          Satırına Git
+                        </button>
+                      )}
+                      <button
+                        onClick={handleAssignToActiveLine}
+                        className="px-2 py-0.5 rounded bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-medium cursor-pointer"
+                      >
+                        Aktif Satıra Ata
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {activeLine && activeInlineFn && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-amber-500/12 border border-amber-500/35 text-[11px] text-amber-200">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span className="truncate">
+                        Aktif satırda özel <code className="font-mono-code">\fn{activeInlineFn}</code> etiketi var (stil fontunu ezer).
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => updateLine(activeIndex, { text: removeLeadingTag(activeLine.text, 'fn') }, true)}
+                      className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-100 font-medium shrink-0 cursor-pointer"
+                    >
+                      \fn Temizle
+                    </button>
+                  </div>
+                )}
+
                 {/* Live Style Preview */}
                 <div className="h-20 rounded-lg bg-gradient-to-br from-[#1f2937] via-[#121624] to-[#231936] border border-[#2f234a] flex items-center justify-center px-4 overflow-hidden">
                   <span

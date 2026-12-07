@@ -8,6 +8,7 @@ import { StatusBar } from './components/StatusBar';
 import { SubtitleGrid } from './components/SubtitleGrid';
 import { TopBar } from './components/TopBar';
 import { VideoStage } from './components/VideoStage';
+import { AssTagsModal } from './components/modals/AssTagsModal';
 import { FindReplaceModal } from './components/modals/FindReplaceModal';
 import { DiscordRpcModal } from './components/modals/DiscordRpcModal';
 import { MkvTrackModal } from './components/modals/MkvTrackModal';
@@ -38,6 +39,7 @@ export const App: React.FC = () => {
   const [shiftOpen, setShiftOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
+  const [assTagsOpen, setAssTagsOpen] = useState(false);
   const [richPanelOpen, setRichPanelOpen] = useState(false);
   const [discordRpcOpen, setDiscordRpcOpen] = useState(false);
   const [rpcState, setRpcState] = useState<{ enabled: boolean; connected: boolean }>({
@@ -615,6 +617,7 @@ export const App: React.FC = () => {
         onOpenShiftTimes={() => setShiftOpen(true)}
         onOpenStyles={() => setStyleOpen(true)}
         onOpenFindReplace={() => setFindOpen(true)}
+        onOpenAssTags={() => setAssTagsOpen(true)}
         onOpenRichPanel={() => setRichPanelOpen(true)}
         onOpenDiscordRpc={() => setDiscordRpcOpen(true)}
       />
@@ -661,6 +664,7 @@ export const App: React.FC = () => {
             <EditPanel
               onOpenStyleManager={() => setStyleOpen(true)}
               onOpenReference={handleOpenReferenceDialog}
+              onOpenAssTags={() => setAssTagsOpen(true)}
             />
           </div>
         </div>
@@ -712,6 +716,7 @@ export const App: React.FC = () => {
       {shiftOpen && <ShiftTimesModal onClose={() => setShiftOpen(false)} />}
       {styleOpen && <StyleManagerModal onClose={() => setStyleOpen(false)} />}
       {findOpen && <FindReplaceModal onClose={() => setFindOpen(false)} />}
+      {assTagsOpen && <AssTagsModal onClose={() => setAssTagsOpen(false)} />}
       {richPanelOpen && <RichPanelModal onClose={() => setRichPanelOpen(false)} />}
       {discordRpcOpen && (
         <DiscordRpcModal

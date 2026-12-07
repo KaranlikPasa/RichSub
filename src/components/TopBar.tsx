@@ -3,6 +3,7 @@ import {
   AppWindow,
   ChevronDown,
   Clock,
+  Code2,
   FileDown,
   FilePlus2,
   Film,
@@ -34,6 +35,7 @@ interface TopBarProps {
   onOpenShiftTimes: () => void;
   onOpenStyles: () => void;
   onOpenFindReplace: () => void;
+  onOpenAssTags: () => void;
   onOpenRichPanel: () => void;
   onOpenDiscordRpc: () => void;
 }
@@ -53,6 +55,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenShiftTimes,
   onOpenStyles,
   onOpenFindReplace,
+  onOpenAssTags,
   onOpenRichPanel,
   onOpenDiscordRpc,
 }) => {
@@ -280,6 +283,15 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <Palette className="w-3.5 h-3.5 text-[#a78bfa]" />
           Stiller
+        </button>
+
+        <button
+          onClick={onOpenAssTags}
+          title="ASS / Aegisub Kodları ve Etiket Rehberi"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#1b142a] hover:bg-[#271d3d] text-[#e9e0f8] text-xs font-medium transition cursor-pointer"
+        >
+          <Code2 className="w-3.5 h-3.5 text-[#f472b6]" />
+          Kodlar
         </button>
 
         <button

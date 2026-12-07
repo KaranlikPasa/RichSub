@@ -5,6 +5,7 @@ import {
   Bold,
   BookOpen,
   CheckCircle2,
+  Code2,
   Copy,
   FileDiff,
   FolderOpen,
@@ -31,6 +32,7 @@ import {
   assOverrideBgrToHex,
   hexToAssOverrideBgr,
   readLeadingTag,
+  removeLeadingTag,
   upsertLeadingTag,
 } from '../core/assTagEditor';
 import { RECOMMENDED_SUBTITLE_FONTS } from '../core/presets';
@@ -47,6 +49,7 @@ import { AudioTimeline } from './AudioTimeline';
 interface EditPanelProps {
   onOpenStyleManager: () => void;
   onOpenReference: () => void;
+  onOpenAssTags: () => void;
 }
 
 const TOKEN_CLASSES: Record<string, string> = {
@@ -60,7 +63,11 @@ const TOKEN_CLASSES: Record<string, string> = {
   error: 'text-rose-400 bg-rose-500/20 underline decoration-wavy',
 };
 
-export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpenReference }) => {
+export const EditPanel: React.FC<EditPanelProps> = ({
+  onOpenStyleManager,
+  onOpenReference,
+  onOpenAssTags,
+}) => {
   const doc = useSubtitleStore((s) => s.doc);
   const activeIndex = useSubtitleStore((s) => s.activeIndex);
   const redakteMode = useSubtitleStore((s) => s.redakteMode);
@@ -88,10 +95,12 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
   const line = doc.events[activeIndex];
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const highlightRef = useRef<HTMLDivElement | null>(null);
+  const fnBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [startDraft, setStartDraft] = useState('');
   const [endDraft, setEndDraft] = useState('');
   const [fnOpen, setFnOpen] = useState(false);
+  const [fnPos, setFnPos] = useState<{ left: number; top: number }>({ left: 100, top: 100 });
   const [systemFonts, setSystemFonts] = useState<string[]>(RECOMMENDED_SUBTITLE_FONTS);
   const [fnDraft, setFnDraft] = useState('');
   const [fsDraft, setFsDraft] = useState('');
@@ -343,9 +352,28 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
       closeFnPopover();
       return;
     }
+    const rect = fnBtnRef.current?.getBoundingClientRect();
+    if (rect) {
+      const popW = 304;
+      const popH = 240;
+      const left = Math.max(8, Math.min(window.innerWidth - popW - 8, rect.left));
+      const belowTop = rect.bottom + 6;
+      const top =
+        belowTop + popH <= window.innerHeight - 8
+          ? belowTop
+          : Math.max(8, rect.top - popH - 6);
+      setFnPos({ left, top });
+    }
     setFnDraft(readLeadingTag(line.text, 'fn') || activeStyleObj?.fontname || 'Open Sans SemiBold');
     setFsDraft(readLeadingTag(line.text, 'fs') || String(activeStyleObj?.fontsize || 68));
     setFnOpen(true);
+  };
+
+  const resetFnFs = () => {
+    const cleaned = removeLeadingTag(removeLeadingTag(line.text, 'fn'), 'fs');
+    setRenderPreviewOverride(null);
+    updateLine(activeIndex, { text: cleaned }, true);
+    setFnOpen(false);
   };
 
   const applyFnFs = (applyFont: boolean, applySize: boolean) => {
@@ -528,6 +556,7 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
             {/* Per-line Font & Size (fn / fs) Popover Button */}
             <div className="relative">
               <button
+                ref={fnBtnRef}
                 onClick={openFnPopover}
                 title="Satıra Özel Yazı Tipi (\\fn) ve Boyut (\\fs)"
                 className={`px-2 py-1 rounded-md text-[11px] font-mono-code font-bold transition cursor-pointer ${
@@ -541,9 +570,20 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
 
               {fnOpen && (
                 <>
-                  <div className="fixed inset-0 z-30" onClick={closeFnPopover} />
-                  <div className="absolute left-0 top-8 z-40 w-72 rounded-xl bg-[#191227] border border-[#3a2a5c] shadow-2xl p-3 space-y-2.5 text-xs">
-                    <div className="font-semibold text-white">Satıra Özel Font &amp; Boyut (\fn / \fs)</div>
+                  <div className="fixed inset-0 z-40" onClick={closeFnPopover} />
+                  <div
+                    style={{ left: `${fnPos.left}px`, top: `${fnPos.top}px` }}
+                    className="fixed z-50 w-[304px] rounded-xl bg-[#191227] border border-[#44316b] shadow-2xl p-3 space-y-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-semibold text-white">Satıra Özel Font &amp; Boyut (\fn / \fs)</div>
+                      <button
+                        onClick={closeFnPopover}
+                        className="text-[#9b8eb3] hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
 
                     <label className="space-y-1 block">
                       <span className="text-[11px] text-[#9b8eb3]">Yazı Tipi (\fn)</span>
@@ -619,7 +659,16 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
                         onClick={() => applyFnFs(true, true)}
                         className="flex-1 py-1.5 rounded bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-medium text-[11px] cursor-pointer"
                       >
-                        İkisini Uygula
+                        Uygula
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-[#8d7fa8] pt-0.5">
+                      <span>Sol videoda canlı önizlenir</span>
+                      <button
+                        onClick={resetFnFs}
+                        className="text-rose-300 hover:text-rose-200 underline cursor-pointer"
+                      >
+                        \fn / \fs Sıfırla
                       </button>
                     </div>
                   </div>
@@ -672,6 +721,13 @@ export const EditPanel: React.FC<EditPanelProps> = ({ onOpenStyleManager, onOpen
               className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#1b142a] hover:bg-[#2a1f42] text-[#fbbf24] text-[11px] font-mono-code cursor-pointer"
             >
               <WrapText className="w-3 h-3" /> \N
+            </button>
+            <button
+              onClick={onOpenAssTags}
+              title="ASS / Aegisub Etiketleri ve İşlevleri Paneli"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#231536] hover:bg-[#311d4c] text-[#fbcfe8] text-[11px] font-medium cursor-pointer"
+            >
+              <Code2 className="w-3 h-3 text-[#f472b6]" /> Kodlar
             </button>
           </div>
 

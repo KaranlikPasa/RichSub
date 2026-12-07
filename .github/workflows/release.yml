@@ -151,18 +151,16 @@ jobs:
       - name: Create / Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.3' }}
-          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.3' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.4' }}
+          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.4' }}
           body: |
-            ## RichSub v0.3.3 — TDK Sözlük Tabanlı Redakte & RichPanel Zaman Eşitleme
+            ## RichSub v0.3.4 — TDK Redakte, ASS Kodlar Paneli, `fn` Düzeltmesi & RichPanel Zaman Kilidi
 
-            ### Yenilikler (`v0.3.3`)
-            - **TDK Sözlük Tabanlı Redakte Motoru**: Uygulamaya gömülü 371.000+ köklü TDK / Türkçe sözlük (`çevrimdışı` anlık kontrol + `TDK Ara` ile canlı `sozluk.gov.tr` anlam sorgulama).
-            - **Genişletilmiş TDK Yazım Kılavuzu Kuralları**: 110+ kesin TDK yazım kuralı (`-ki` bağlacı, `-mi/-mı` soru eki, birleşik/ayrı yazımlar), tek tıkla öneri uygulama, **`+ Sözlüğe Ekle`** (özel sözlük), ve **`TDK Tara`** ile tüm bölümü tek tıkla tarama.
-            - **RichPanel Zaman Kilidi & Eşitleme**: RichPanel satırlarından herhangi birinin başlangıç/bitiş zamanı değiştiğinde tüm panel satırları (`Çevirmen`, `Redaktör`, `Encode`, çizgi, not) otomatik senkronize kalır — Encode satırı artık diğerlerinden önce kaybolmaz. Eski/uyumsuz dosyalarda tek tıkla **`Paneli Eşitle`** düzeltmesi de eklendi.
-            - **Aktif Satır Oynatma (`[▶]` / `Ctrl+Space`)**: Video oynatma tam altyazı kaybolmadan ~1 kare önce durur ve satır ekranda görünür kalır.
-            - **Sol Video Panelinde Canlı Font & Stil Önizleme**: Yazı Stilleri açıldığında aktif satırın stili otomatik seçilir; farklı stillere tıklandığında veya font/boyut değiştirildiğinde soldaki videoda anlık önizlenir.
-            - **MKV Bitmap (PGS / VobSub) Koruması**: Resim tabanlı altyazılar uyarıyla gösterilir ve tek tıkla **`Sadece Videoyu Aç`** sunulur.
+            ### Yenilikler (`v0.3.4`)
+            - **ASS / Aegisub Kodları & Etiket Rehberi Paneli (`Kodlar`)**: `{\an8}`, `{\fad}`, `{\blur}`, `{\pos}`, `{\move}`, `{\t}`, `{\frz}`, `{\clip}`, `{\alpha}`, `\N`, `\h` gibi 37+ Aegisub/ASS etiketi, Türkçe açıklamaları, örnekleri, 3×3 hızlı konum tuş takımı (`\an1`–`\an9`) ve tek tıkla satıra ekleme/kopyalama.
+            - **Satıra Özel `fn` (Font & Boyut) Düzeltmesi**: `fn` penceresinin altındaki **Sadece Font / Sadece Boyut / Uygula / Sıfırla** butonlarının panel kenarından kesilmesi düzeltildi; artık her ekran boyutunda tam görünür ve sol videoda canlı önizlenir.
+            - **TDK Sözlük Tabanlı Redakte Motoru**: Uygulamaya gömülü 371.000+ köklü TDK / Türkçe sözlük (`çevrimdışı` anlık kontrol + `TDK Ara` ile canlı `sozluk.gov.tr` anlam sorgulama + 110+ TDK Yazım Kılavuzu kuralı + **`+ Sözlüğe Ekle`** + **`TDK Tara`**).
+            - **RichPanel Zaman Kilidi & Eşitleme**: RichPanel satırlarından herhangi birinin zamanı değiştiğinde tüm panel satırları (`Çevirmen`, `Redaktör`, `Encode`, çizgi, not) otomatik senkronize kalır — Encode artık diğerlerinden önce kaybolmaz. Mevcut uyumsuz dosyalar için tek tıkla **`Paneli Eşitle`** eklendi.
 
             ### İndirmeler
             - **Windows (Kurulum — FFmpeg Dahil)**: `RichSub-Setup-*.exe`

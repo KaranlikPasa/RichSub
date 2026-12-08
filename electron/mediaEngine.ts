@@ -32,6 +32,16 @@ export function isBitmapSubtitleCodec(codec: string): boolean {
   return BITMAP_SUBTITLE_CODECS.has(c) || c.includes('pgs') || c.includes('dvd_sub') || c.includes('dvb_sub');
 }
 
+export interface AudioStreamInfo {
+  streamIndex: number;
+  audioIndex: number;
+  codec: string;
+  language: string;
+  title: string;
+  channels: number;
+  isDefault: boolean;
+}
+
 export interface SubtitleStreamInfo {
   streamIndex: number;
   subIndex: number;
@@ -59,8 +69,23 @@ export interface MediaProbeInfo {
   pixFmt: string;
   audioCodec: string;
   hasAudio: boolean;
+  audioStreams: AudioStreamInfo[];
+  defaultAudioIndex: number;
   subtitleStreams: SubtitleStreamInfo[];
   fontAttachments: FontAttachmentInfo[];
+}
+
+function pickPreferredAudioIndex(streams: AudioStreamInfo[]): number {
+  if (streams.length === 0) return 0;
+  // Prefer Japanese audio by default on dual-audio anime releases
+  const jpn = streams.find(
+    (s) =>
+      /^(jpn|ja|jp)$/i.test(s.language) ||
+      /\b(japanese|jap|jpn|nihongo)\b|日本語/i.test(s.title)
+  );
+  if (jpn) return jpn.audioIndex;
+  const def = streams.find((s) => s.isDefault);
+  return def ? def.audioIndex : 0;
 }
 
 function getCacheDir(): string {
@@ -131,7 +156,24 @@ export async function probeMedia(filePath: string): Promise<MediaProbeInfo> {
   const format = parsed.format || {};
 
   const videoStream = streams.find((s) => s.codec_type === 'video' && s.disposition?.attached_pic !== 1);
-  const audioStream = streams.find((s) => s.codec_type === 'audio');
+
+  const audioStreams: AudioStreamInfo[] = [];
+  let audioCounter = 0;
+  for (const s of streams) {
+    if (s.codec_type === 'audio') {
+      audioStreams.push({
+        streamIndex: s.index,
+        audioIndex: audioCounter++,
+        codec: s.codec_name || 'unknown',
+        language: s.tags?.language || 'und',
+        title: s.tags?.title || '',
+        channels: Number(s.channels || 2),
+        isDefault: Boolean(s.disposition?.default),
+      });
+    }
+  }
+  const defaultAudioIndex = pickPreferredAudioIndex(audioStreams);
+  const preferredAudio = audioStreams[defaultAudioIndex] ?? audioStreams[0];
 
   const subtitleStreams: SubtitleStreamInfo[] = [];
   let subCounter = 0;
@@ -180,8 +222,10 @@ export async function probeMedia(filePath: string): Promise<MediaProbeInfo> {
     fpsString: fpsInfo.fpsString,
     videoCodec: videoStream?.codec_name || 'unknown',
     pixFmt: videoStream?.pix_fmt || 'yuv420p',
-    audioCodec: audioStream?.codec_name || '',
-    hasAudio: Boolean(audioStream),
+    audioCodec: preferredAudio?.codec || '',
+    hasAudio: audioStreams.length > 0,
+    audioStreams,
+    defaultAudioIndex,
     subtitleStreams,
     fontAttachments,
   };
@@ -242,53 +286,86 @@ export async function extractEmbeddedFonts(mkvPath: string): Promise<Array<{ nam
 
 export async function prepareVideoForPlayback(
   probe: MediaProbeInfo,
-  onProgress?: (percent: number, stage: string) => void
-): Promise<string> {
+  onProgress?: (percent: number, stage: string) => void,
+  preferredAudioIndex?: number
+): Promise<{ playablePath: string; activeAudioIndex: number }> {
   const ext = path.extname(probe.filePath).toLowerCase();
+  const maxAudioIdx = Math.max(0, probe.audioStreams.length - 1);
+  const activeAudioIndex = probe.hasAudio
+    ? Math.max(0, Math.min(maxAudioIdx, preferredAudioIndex ?? probe.defaultAudioIndex ?? 0))
+    : 0;
+  const chosenAudio = probe.audioStreams[activeAudioIndex];
+  const chosenAudioCodec = chosenAudio?.codec || probe.audioCodec;
+
   const is8BitH264 = probe.videoCodec === 'h264' && (probe.pixFmt === 'yuv420p' || probe.pixFmt === 'yuvj420p');
   const isWebVideo = is8BitH264 || probe.videoCodec === 'vp9' || probe.videoCodec === 'vp8' || probe.videoCodec === 'av1';
-  const isWebAudio = !probe.hasAudio || ['aac', 'mp3', 'opus', 'vorbis'].includes(probe.audioCodec);
+  const isWebAudio = !probe.hasAudio || ['aac', 'mp3', 'opus', 'vorbis'].includes(chosenAudioCodec);
 
-  // Directly playable container + codecs
-  if ((ext === '.mp4' || ext === '.webm' || ext === '.m4v') && isWebVideo && isWebAudio) {
-    return probe.filePath;
+  // Directly playable container + codecs (only when single audio track or track 0 selected)
+  if (
+    (ext === '.mp4' || ext === '.webm' || ext === '.m4v') &&
+    isWebVideo &&
+    isWebAudio &&
+    (probe.audioStreams.length <= 1 || activeAudioIndex === 0)
+  ) {
+    return { playablePath: probe.filePath, activeAudioIndex };
   }
 
   const stat = statSync(probe.filePath);
   const hash = createHash('sha1').update(`${probe.filePath}:${stat.size}:${stat.mtimeMs}`).digest('hex').slice(0, 16);
   const outDir = path.join(getCacheDir(), 'videos');
   mkdirSync(outDir, { recursive: true });
-  const outPath = path.join(outDir, `${hash}.mp4`);
+  const outPath = path.join(outDir, `${hash}_a${activeAudioIndex}.mp4`);
 
   if (existsSync(outPath) && statSync(outPath).size > 1024) {
     onProgress?.(100, 'Önbellekten yüklendi');
-    return outPath;
+    return { playablePath: outPath, activeAudioIndex };
   }
+
+  // Check if another audio-track proxy of this exact video already exists so we can swap audio in ~1s without re-encoding video!
+  const existingVideoProxy = readdirSync(outDir)
+    .filter((f) => (f === `${hash}.mp4` || (f.startsWith(`${hash}_a`) && f.endsWith('.mp4'))) && !f.endsWith('.part.mp4'))
+    .map((f) => path.join(outDir, f))
+    .find((p) => existsSync(p) && statSync(p).size > 1024);
 
   const tmpPath = `${outPath}.part.mp4`;
   let args: string[];
   let stageLabel: string;
+  const audioLabel = chosenAudio ? `${chosenAudio.language.toUpperCase()} ses` : 'ses';
 
-  if (is8BitH264 && isWebAudio) {
+  if (existingVideoProxy && probe.hasAudio) {
+    stageLabel = `Ses izi değiştiriliyor (${audioLabel}, video kopya)...`;
+    args = [
+      '-y', '-v', 'error', '-progress', 'pipe:1',
+      '-i', existingVideoProxy,
+      '-i', probe.filePath,
+      '-map', '0:v:0',
+      '-map', `1:a:${activeAudioIndex}`,
+      '-c:v', 'copy',
+      ...(isWebAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']),
+      '-movflags', '+faststart',
+      tmpPath,
+    ];
+  } else if (is8BitH264 && isWebAudio) {
     // Lightning-fast zero-reencode remux (~0.5-1.5s for 24-min 1080p anime!)
-    stageLabel = 'MKV hızlı remux (kayıpsız)...';
+    stageLabel = `MKV hızlı remux (${audioLabel})...`;
     args = [
       '-y', '-v', 'error', '-progress', 'pipe:1',
       '-i', probe.filePath,
       '-map', '0:v:0',
-      ...(probe.hasAudio ? ['-map', '0:a:0'] : []),
+      ...(probe.hasAudio ? ['-map', `0:a:${activeAudioIndex}`] : []),
       '-c', 'copy',
       '-movflags', '+faststart',
       tmpPath,
     ];
   } else if (is8BitH264) {
     // Copy video, transcode audio (e.g. FLAC/AC3 -> AAC)
-    stageLabel = 'Ses AAC formatına çevriliyor (video kopya)...';
+    stageLabel = `Ses AAC formatına çevriliyor (${audioLabel})...`;
     args = [
       '-y', '-v', 'error', '-progress', 'pipe:1',
       '-i', probe.filePath,
       '-map', '0:v:0',
-      '-map', '0:a:0',
+      '-map', `0:a:${activeAudioIndex}`,
       '-c:v', 'copy',
       '-c:a', 'aac', '-b:a', '192k', '-ac', '2',
       '-movflags', '+faststart',
@@ -296,12 +373,12 @@ export async function prepareVideoForPlayback(
     ];
   } else {
     // 10-bit H.264 / HEVC BD releases -> fast 8-bit preview proxy
-    stageLabel = '10-bit / HEVC video hızlı önizleme proxy oluşturuluyor...';
+    stageLabel = `10-bit / HEVC video hızlı önizleme proxy (${audioLabel})...`;
     args = [
       '-y', '-v', 'error', '-progress', 'pipe:1',
       '-i', probe.filePath,
       '-map', '0:v:0',
-      ...(probe.hasAudio ? ['-map', '0:a:0'] : []),
+      ...(probe.hasAudio ? ['-map', `0:a:${activeAudioIndex}`] : []),
       '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-pix_fmt', 'yuv420p',
       ...(probe.hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ac', '2'] : []),
       '-movflags', '+faststart',
@@ -351,7 +428,7 @@ export async function prepareVideoForPlayback(
   }
   renameSync(tmpPath, outPath);
   onProgress?.(100, 'Hazır');
-  return outPath;
+  return { playablePath: outPath, activeAudioIndex };
 }
 
 export async function extractKeyframes(filePath: string): Promise<number[]> {
@@ -392,12 +469,13 @@ export interface AudioPcmInfo {
 /**
  * Extracts a fast, compact 16kHz mono s16le PCM cache file for real-time spectrogram & waveform rendering.
  */
-export async function extractAudioPcm(filePath: string): Promise<AudioPcmInfo> {
+export async function extractAudioPcm(filePath: string, audioIndex = 0): Promise<AudioPcmInfo> {
   const stat = statSync(filePath);
+  const safeAudioIdx = Math.max(0, Math.floor(audioIndex));
   const hash = createHash('sha1').update(`${filePath}:${stat.size}:${stat.mtimeMs}`).digest('hex').slice(0, 16);
   const audioDir = path.join(getCacheDir(), 'audio');
   mkdirSync(audioDir, { recursive: true });
-  const pcmPath = path.join(audioDir, `${hash}.pcm`);
+  const pcmPath = path.join(audioDir, `${hash}_a${safeAudioIdx}.pcm`);
 
   if (!existsSync(pcmPath) || statSync(pcmPath).size < 32) {
     const tmpPath = `${pcmPath}.part`;
@@ -408,6 +486,7 @@ export async function extractAudioPcm(filePath: string): Promise<AudioPcmInfo> {
           '-y',
           '-v', 'error',
           '-i', filePath,
+          '-map', `0:a:${safeAudioIdx}`,
           '-vn',
           '-ac', '1',
           '-ar', String(AUDIO_PCM_SAMPLE_RATE),

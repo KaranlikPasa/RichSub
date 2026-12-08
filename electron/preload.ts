@@ -9,6 +9,16 @@ export interface RenderFramePayload {
   rgba?: Uint8Array;
 }
 
+export interface AudioStreamInfo {
+  streamIndex: number;
+  audioIndex: number;
+  codec: string;
+  language: string;
+  title: string;
+  channels: number;
+  isDefault: boolean;
+}
+
 export interface SubtitleStreamInfo {
   streamIndex: number;
   subIndex: number;
@@ -68,6 +78,8 @@ export interface MediaProbeInfo {
   pixFmt: string;
   audioCodec: string;
   hasAudio: boolean;
+  audioStreams: AudioStreamInfo[];
+  defaultAudioIndex: number;
   subtitleStreams: SubtitleStreamInfo[];
   fontAttachments: Array<{ streamIndex: number; filename: string; mimetype: string }>;
 }
@@ -103,6 +115,10 @@ const api = {
   resolveRelative: (baseFilePath: string, relativePath: string): Promise<string | null> =>
     ipcRenderer.invoke('fs:resolveRelative', baseFilePath, relativePath),
   getRecentFiles: (): Promise<string[]> => ipcRenderer.invoke('app:getRecentFiles'),
+  rememberVideoLink: (subtitlePath: string, videoPath: string): Promise<boolean> =>
+    ipcRenderer.invoke('app:rememberVideoLink', subtitlePath, videoPath),
+  getRememberedVideoLink: (subtitlePath: string): Promise<string | null> =>
+    ipcRenderer.invoke('app:getRememberedVideoLink', subtitlePath),
 
   probeMedia: (filePath: string): Promise<MediaProbeInfo> => ipcRenderer.invoke('media:probe', filePath),
   extractSubtitleTrack: (
@@ -112,15 +128,17 @@ const api = {
   ): Promise<{ content: string; format: 'ass' | 'srt' }> =>
     ipcRenderer.invoke('media:extractSubtitle', mkvPath, streamIndex, codec),
   prepareVideo: (
-    filePath: string
-  ): Promise<{ probe: MediaProbeInfo; streamUrl: string; playablePath: string }> =>
-    ipcRenderer.invoke('media:prepareVideo', filePath),
+    filePath: string,
+    preferredAudioIndex?: number
+  ): Promise<{ probe: MediaProbeInfo; streamUrl: string; playablePath: string; activeAudioIndex: number }> =>
+    ipcRenderer.invoke('media:prepareVideo', filePath, preferredAudioIndex),
   extractKeyframes: (filePath: string): Promise<number[]> =>
     ipcRenderer.invoke('media:extractKeyframes', filePath),
   extractAudioPcm: (
-    filePath: string
+    filePath: string,
+    audioIndex?: number
   ): Promise<{ pcmPath: string; sampleRate: number; durationMs: number; totalSamples: number }> =>
-    ipcRenderer.invoke('media:extractAudio', filePath),
+    ipcRenderer.invoke('media:extractAudio', filePath, audioIndex),
   readAudioSlice: (
     pcmPath: string,
     startMs: number,

@@ -22,9 +22,10 @@ import { useSubtitleStore } from '../store/useSubtitleStore';
 
 interface VideoStageProps {
   onOpenVideo: () => void;
+  onSwitchAudioTrack?: (audioIndex: number) => void;
 }
 
-export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
+export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo, onSwitchAudioTrack }) => {
   const doc = useSubtitleStore((s) => s.doc);
   const docVersion = useSubtitleStore((s) => s.docVersion);
   const activeIndex = useSubtitleStore((s) => s.activeIndex);
@@ -39,6 +40,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
   const currentTimeMs = useSubtitleStore((s) => s.currentTimeMs);
   const isPlaying = useSubtitleStore((s) => s.isPlaying);
   const videoLoading = useSubtitleStore((s) => s.videoLoading);
+  const audioStreams = useSubtitleStore((s) => s.audioStreams);
+  const activeAudioIndex = useSubtitleStore((s) => s.activeAudioIndex);
   const seekRequest = useSubtitleStore((s) => s.seekRequest);
   const playRangeRequest = useSubtitleStore((s) => s.playRangeRequest);
   const posToolActive = useSubtitleStore((s) => s.posToolActive);
@@ -727,6 +730,22 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo }) => {
                 <KeyRound className="w-3 h-3" />
                 {keyframes.length}
               </span>
+            )}
+
+            {audioStreams.length > 1 && onSwitchAudioTrack && (
+              <select
+                value={activeAudioIndex}
+                onChange={(e) => onSwitchAudioTrack(Number(e.target.value))}
+                title="Seslendirme / Ses İzi Seç"
+                className="bg-[#1a1328] text-[#f9a8d4] border border-[#3d295c] rounded px-1.5 py-0.5 text-[10px] font-medium outline-none cursor-pointer max-w-[115px]"
+              >
+                {audioStreams.map((a) => (
+                  <option key={a.audioIndex} value={a.audioIndex} className="bg-[#1a1328] text-white">
+                    Ses {a.audioIndex + 1}: {a.language.toUpperCase()}
+                    {a.title ? ` (${a.title})` : ''}
+                  </option>
+                ))}
+              </select>
             )}
 
             <select

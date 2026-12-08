@@ -113,12 +113,13 @@ export const App: React.FC = () => {
   }, [markAutosaved]);
 
   const loadVideoFile = useCallback(
-    async (filePath: string) => {
+    async (filePath: string, preferredAudioIndex?: number, keepTimeMs?: number) => {
       if (!window.richsub) return;
       setLinkedVideoBanner(null);
-      setVideoLoading(true, 1, 'Video inceleniyor...');
+      setVideoLoading(true, 1, preferredAudioIndex !== undefined ? 'Ses izi değiştiriliyor...' : 'Video inceleniyor...');
       try {
-        const res = await window.richsub.prepareVideo(filePath);
+        const res = await window.richsub.prepareVideo(filePath, preferredAudioIndex);
+        const chosenTrack = res.probe.audioStreams?.[res.activeAudioIndex];
         setVideoLoaded({
           videoPath: filePath,
           streamUrl: res.streamUrl,
@@ -127,27 +128,39 @@ export const App: React.FC = () => {
           fps: res.probe.fps,
           fpsString: res.probe.fpsString,
           durationMs: res.probe.durationMs,
+          audioStreams: res.probe.audioStreams || [],
+          activeAudioIndex: res.activeAudioIndex,
+          keepTimeMs,
         });
+        const audioTag = chosenTrack ? ` · Ses: ${chosenTrack.language.toUpperCase()}` : '';
+        const currentSubPath = useSubtitleStore.getState().filePath;
+        if (currentSubPath) {
+          window.richsub.rememberVideoLink?.(currentSubPath, filePath).catch(() => {});
+        }
         setToast(
-          `Video yüklendi (${res.probe.width}×${res.probe.height}, ${res.probe.fpsString} fps${
-            res.probe.fontAttachments.length ? `, ${res.probe.fontAttachments.length} font` : ''
-          })`
+          preferredAudioIndex !== undefined
+            ? `Ses izi değiştirildi (${chosenTrack?.language.toUpperCase() || `#${res.activeAudioIndex + 1}`})`
+            : `Video yüklendi (${res.probe.width}×${res.probe.height}, ${res.probe.fpsString} fps${audioTag}${
+                res.probe.fontAttachments.length ? `, ${res.probe.fontAttachments.length} font` : ''
+              })`
         );
 
-        // Extract keyframes & mono PCM spectrogram cache in background without blocking playback
-        window.richsub
-          .extractKeyframes(filePath)
-          .then((kfs) => {
-            if (useSubtitleStore.getState().videoPath === filePath) {
-              setKeyframes(kfs);
-            }
-          })
-          .catch(() => {});
+        // Extract keyframes only on initial load (not audio switch)
+        if (preferredAudioIndex === undefined) {
+          window.richsub
+            .extractKeyframes(filePath)
+            .then((kfs) => {
+              if (useSubtitleStore.getState().videoPath === filePath) {
+                setKeyframes(kfs);
+              }
+            })
+            .catch(() => {});
+        }
 
         if (res.probe.hasAudio && window.richsub.extractAudioPcm) {
           setAudioLoading(true);
           window.richsub
-            .extractAudioPcm(filePath)
+            .extractAudioPcm(filePath, res.activeAudioIndex)
             .then((audioInfo) => {
               if (useSubtitleStore.getState().videoPath === filePath) {
                 setAudioPcm(audioInfo.pcmPath, audioInfo.sampleRate);
@@ -206,12 +219,21 @@ export const App: React.FC = () => {
           setToast(`Açıldı: ${file.fileName} (${doc.events.length} satır)`);
           refreshRecent();
 
-          // Check Aegisub Project Garbage for linked Video File
-          const linkedRaw = doc.projectGarbage['Video File'];
-          if (linkedRaw && !linkedRaw.startsWith('?')) {
-            const resolved = await window.richsub.resolveRelative(file.filePath, linkedRaw);
-            if (resolved && resolved !== useSubtitleStore.getState().videoPath) {
-              setLinkedVideoBanner(resolved);
+          // Check remembered RichSub subtitle->video link first, then Aegisub Project Garbage
+          let suggestedVideo = await window.richsub.getRememberedVideoLink?.(file.filePath);
+          if (!suggestedVideo) {
+            const linkedRaw = doc.projectGarbage['Video File'];
+            if (linkedRaw && !linkedRaw.startsWith('?')) {
+              suggestedVideo = await window.richsub.resolveRelative(file.filePath, linkedRaw);
+            }
+          }
+          const curVideoPath = useSubtitleStore.getState().videoPath;
+          if (suggestedVideo && suggestedVideo !== curVideoPath) {
+            setLinkedVideoBanner(suggestedVideo);
+          } else {
+            setLinkedVideoBanner(null);
+            if (curVideoPath) {
+              window.richsub.rememberVideoLink?.(file.filePath, curVideoPath).catch(() => {});
             }
           }
         }
@@ -242,6 +264,9 @@ export const App: React.FC = () => {
         const savedName = targetPath.split(/[\\/]/).pop() || state.fileName;
         if (!isSrt || !state.filePath) {
           markSaved(targetPath, savedName);
+        }
+        if (state.videoPath) {
+          window.richsub.rememberVideoLink?.(targetPath, state.videoPath).catch(() => {});
         }
         setToast(isSrt ? `SRT dışa aktarıldı: ${savedName}` : `Kaydedildi: ${savedName}`);
         refreshRecent();
@@ -622,26 +647,27 @@ export const App: React.FC = () => {
         onOpenDiscordRpc={() => setDiscordRpcOpen(true)}
       />
 
-      {/* Auto-detected Linked Video Banner (from [Aegisub Project Garbage]) */}
+      {/* Auto-detected Linked Video Banner (remembered per-subtitle link or Aegisub Project Garbage) */}
       {linkedVideoBanner && (
-        <div className="bg-[#211538] border-b border-[#8b5cf6]/40 px-3 py-1.5 flex items-center justify-between text-xs shrink-0">
+        <div className="bg-[#211538] border-b border-[#8b5cf6]/40 px-3 py-1.5 flex items-center justify-between gap-2 text-xs shrink-0">
           <div className="flex items-center gap-2 truncate">
             <Film className="w-3.5 h-3.5 text-[#f472b6] shrink-0" />
-            <span className="text-[#d7cce8]">Bağlı video dosyası bulundu:</span>
+            <span className="text-[#d7cce8]">Bu altyazıyla daha önce kullanılan video bulundu:</span>
             <span className="font-mono-code text-white truncate">{linkedVideoBanner.split(/[\\/]/).pop()}</span>
+            <span className="text-[#b5a7cf] hidden sm:inline">— Yanında bunu da açayım mı?</span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={() => loadVideoFile(linkedVideoBanner)}
               className="px-2.5 py-0.5 rounded bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-medium cursor-pointer"
             >
-              Videoyu Yükle
+              Evet, Videoyu Aç
             </button>
             <button
               onClick={() => setLinkedVideoBanner(null)}
-              className="text-[#9b8eb3] hover:text-white px-1 cursor-pointer"
+              className="px-2 py-0.5 rounded bg-[#1a122b] hover:bg-[#2a1d45] text-[#b5a7cf] hover:text-white cursor-pointer"
             >
-              ×
+              Hayır
             </button>
           </div>
         </div>
@@ -652,7 +678,15 @@ export const App: React.FC = () => {
         {/* Top Row: Video Stage + Edit Panel */}
         <div style={{ height: `${topHeightPct}%` }} className="min-h-0 flex w-full">
           <div style={{ width: `${videoWidthPct}%` }} className="h-full min-w-0">
-            <VideoStage onOpenVideo={handleOpenVideoDialog} />
+            <VideoStage
+              onOpenVideo={handleOpenVideoDialog}
+              onSwitchAudioTrack={(audioIdx) => {
+                const st = useSubtitleStore.getState();
+                if (st.videoPath) {
+                  loadVideoFile(st.videoPath, audioIdx, st.currentTimeMs);
+                }
+              }}
+            />
           </div>
 
           <div

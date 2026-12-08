@@ -527,6 +527,50 @@ function registerIpc(): void {
     return recent.slice(0, 10);
   });
 
+  const getVideoLinksPath = () => path.join(getRichSubDataDir(), 'subtitle-video-links.json');
+  const normalizeLinkKey = (p: string) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+
+  ipcMain.handle('app:rememberVideoLink', (_evt, subtitlePath: string, videoPath: string) => {
+    if (!subtitlePath || !videoPath) return false;
+    try {
+      const linksPath = getVideoLinksPath();
+      let map: Record<string, string> = {};
+      if (existsSync(linksPath)) {
+        const parsed = JSON.parse(readFileSync(linksPath, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          map = parsed as Record<string, string>;
+        }
+      }
+      const key = normalizeLinkKey(subtitlePath);
+      delete map[key];
+      map[key] = videoPath;
+      const entries = Object.entries(map);
+      if (entries.length > 200) {
+        map = Object.fromEntries(entries.slice(-200));
+      }
+      writeFileSync(linksPath, JSON.stringify(map, null, 2), 'utf8');
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+  ipcMain.handle('app:getRememberedVideoLink', (_evt, subtitlePath: string) => {
+    if (!subtitlePath) return null;
+    try {
+      const linksPath = getVideoLinksPath();
+      if (!existsSync(linksPath)) return null;
+      const parsed = JSON.parse(readFileSync(linksPath, 'utf8')) as Record<string, string>;
+      const videoPath = parsed?.[normalizeLinkKey(subtitlePath)];
+      if (typeof videoPath === 'string' && videoPath && existsSync(videoPath)) {
+        return videoPath;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+
   ipcMain.handle('media:probe', async (_evt, filePath: string) => {
     return probeMedia(filePath);
   });
@@ -535,7 +579,7 @@ function registerIpc(): void {
     return extractSubtitleTrack(mkvPath, streamIndex, codec);
   });
 
-  ipcMain.handle('media:prepareVideo', async (evt, filePath: string) => {
+  ipcMain.handle('media:prepareVideo', async (evt, filePath: string, preferredAudioIndex?: number) => {
     const ctx = getCtx(evt);
     const probe = await probeMedia(filePath);
 
@@ -554,17 +598,22 @@ function registerIpc(): void {
       }
     }
 
-    const playablePath = await prepareVideoForPlayback(probe, (percent, stage) => {
-      if (ctx && !ctx.win.isDestroyed()) {
-        ctx.win.webContents.send('media:progress', { percent, stage });
-      }
-    });
+    const { playablePath, activeAudioIndex } = await prepareVideoForPlayback(
+      probe,
+      (percent, stage) => {
+        if (ctx && !ctx.win.isDestroyed()) {
+          ctx.win.webContents.send('media:progress', { percent, stage });
+        }
+      },
+      preferredAudioIndex
+    );
 
     const streamUrl = registerMediaUrl(playablePath);
     return {
       probe,
       streamUrl,
       playablePath,
+      activeAudioIndex,
     };
   });
 
@@ -572,8 +621,8 @@ function registerIpc(): void {
     return extractKeyframes(filePath);
   });
 
-  ipcMain.handle('media:extractAudio', async (_evt, filePath: string) => {
-    return extractAudioPcm(filePath);
+  ipcMain.handle('media:extractAudio', async (_evt, filePath: string, audioIndex?: number) => {
+    return extractAudioPcm(filePath, audioIndex ?? 0);
   });
 
   ipcMain.handle('media:readAudioSlice', async (_evt, pcmPath: string, startMs: number, endMs: number, sampleRate?: number) => {

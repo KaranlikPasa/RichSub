@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { AudioStreamInfo } from '../../electron/preload';
 import { AssDocument, AssStyle, createEmptyDocument, nextLineId, SubtitleLine } from '../core/assParser';
 import { ANIMERICH_STYLE_PRESETS, buildRichPanelLines, RichPanelConfig, RICHPANEL_STYLE } from '../core/presets';
 import { frameToMs } from '../core/timeUtils';
@@ -62,6 +63,8 @@ interface SubtitleStoreState {
   audioPcmPath: string | null;
   audioSampleRate: number;
   audioLoading: boolean;
+  audioStreams: AudioStreamInfo[];
+  activeAudioIndex: number;
   currentTimeMs: number;
   isPlaying: boolean;
   videoLoading: { active: boolean; percent: number; stage: string };
@@ -131,6 +134,9 @@ interface SubtitleStoreState {
     fps: number;
     fpsString: string;
     durationMs: number;
+    audioStreams?: AudioStreamInfo[];
+    activeAudioIndex?: number;
+    keepTimeMs?: number;
   }) => void;
   clearVideo: () => void;
   setKeyframes: (kf: number[]) => void;
@@ -213,6 +219,8 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
     audioPcmPath: null,
     audioSampleRate: 16000,
     audioLoading: false,
+    audioStreams: [],
+    activeAudioIndex: 0,
     currentTimeMs: 0,
     isPlaying: false,
     videoLoading: { active: false, percent: 0, stage: '' },
@@ -835,7 +843,7 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
       set({ videoLoading: { active, percent, stage } }),
 
     setVideoLoaded: (info) =>
-      set({
+      set((s) => ({
         videoPath: info.videoPath,
         videoStreamUrl: info.streamUrl,
         videoWidth: info.width,
@@ -843,13 +851,18 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
         fps: info.fps,
         fpsString: info.fpsString,
         durationMs: info.durationMs,
-        keyframes: [],
+        keyframes: s.videoPath === info.videoPath ? s.keyframes : [],
         audioPcmPath: null,
         audioLoading: true,
-        currentTimeMs: 0,
+        audioStreams: info.audioStreams ?? [],
+        activeAudioIndex: info.activeAudioIndex ?? 0,
+        currentTimeMs: info.keepTimeMs ?? 0,
         isPlaying: false,
         videoLoading: { active: false, percent: 100, stage: '' },
-      }),
+        ...(info.keepTimeMs !== undefined
+          ? { seekRequest: { timeMs: info.keepTimeMs, seq: (s.seekRequest?.seq ?? 0) + 1 } }
+          : {}),
+      })),
 
     clearVideo: () =>
       set((s) => ({
@@ -858,6 +871,8 @@ export const useSubtitleStore = create<SubtitleStoreState>((set, get) => {
         keyframes: [],
         audioPcmPath: null,
         audioLoading: false,
+        audioStreams: [],
+        activeAudioIndex: 0,
         durationMs: 0,
         currentTimeMs: 0,
         isPlaying: false,

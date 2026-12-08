@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   AlignCenter,
@@ -568,112 +569,114 @@ export const EditPanel: React.FC<EditPanelProps> = ({
                 fn
               </button>
 
-              {fnOpen && (
-                <>
-                  <div className="fixed inset-0 z-40" onClick={closeFnPopover} />
-                  <div
-                    style={{ left: `${fnPos.left}px`, top: `${fnPos.top}px` }}
-                    className="fixed z-50 w-[304px] rounded-xl bg-[#191227] border border-[#44316b] shadow-2xl p-3 space-y-2.5 text-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="font-semibold text-white">Satıra Özel Font &amp; Boyut (\fn / \fs)</div>
-                      <button
-                        onClick={closeFnPopover}
-                        className="text-[#9b8eb3] hover:text-white cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <label className="space-y-1 block">
-                      <span className="text-[11px] text-[#9b8eb3]">Yazı Tipi (\fn)</span>
-                      <select
-                        value={fnDraft}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          setFnDraft(v);
-                          previewFnFs(v, fsDraft);
-                        }}
-                        className="w-full px-2 py-1.5 rounded bg-[#0e0a16] border border-[#32244e] text-white outline-none cursor-pointer"
-                      >
-                        {!systemFonts.includes(fnDraft) && !orderedFonts.rec.includes(fnDraft) && (
-                          <option value={fnDraft}>{fnDraft}</option>
-                        )}
-                        <optgroup label="Önerilen">
-                          {orderedFonts.rec.map((f) => (
-                            <option key={`r-${f}`} value={f}>{f}</option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="Sistem Fontları">
-                          {orderedFonts.rest.map((f) => (
-                            <option key={`s-${f}`} value={f}>{f}</option>
-                          ))}
-                        </optgroup>
-                      </select>
-                    </label>
-
-                    <label className="space-y-1 block">
-                      <span className="text-[11px] text-[#9b8eb3]">Yazı Boyutu (\fs)</span>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="range"
-                          min={10}
-                          max={140}
-                          value={Number(fsDraft) || 48}
-                          onChange={(e) => {
-                            const v = e.target.value;
-                            setFsDraft(v);
-                            previewFnFs(fnDraft, v);
-                          }}
-                          className="flex-1 accent-[#8b5cf6]"
-                        />
-                        <input
-                          type="number"
-                          min={6}
-                          max={300}
-                          value={fsDraft}
-                          onChange={(e) => {
-                            const v = e.target.value;
-                            setFsDraft(v);
-                            previewFnFs(fnDraft, v);
-                          }}
-                          className="w-16 px-2 py-1 rounded bg-[#0e0a16] border border-[#32244e] text-white font-mono-code text-center outline-none"
-                        />
+              {fnOpen &&
+                createPortal(
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={closeFnPopover} />
+                    <div
+                      style={{ left: `${fnPos.left}px`, top: `${fnPos.top}px` }}
+                      className="fixed z-50 w-[304px] rounded-xl bg-[#191227] border border-[#44316b] shadow-2xl p-3 space-y-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-semibold text-white">Satıra Özel Font &amp; Boyut (\fn / \fs)</div>
+                        <button
+                          onClick={closeFnPopover}
+                          className="text-[#9b8eb3] hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                    </label>
 
-                    <div className="flex items-center gap-1.5 pt-1">
-                      <button
-                        onClick={() => applyFnFs(true, false)}
-                        className="flex-1 py-1.5 rounded bg-[#241b38] hover:bg-[#32254d] text-[#d8ccf0] text-[11px] cursor-pointer"
-                      >
-                        Sadece Font
-                      </button>
-                      <button
-                        onClick={() => applyFnFs(false, true)}
-                        className="flex-1 py-1.5 rounded bg-[#241b38] hover:bg-[#32254d] text-[#d8ccf0] text-[11px] cursor-pointer"
-                      >
-                        Sadece Boyut
-                      </button>
-                      <button
-                        onClick={() => applyFnFs(true, true)}
-                        className="flex-1 py-1.5 rounded bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-medium text-[11px] cursor-pointer"
-                      >
-                        Uygula
-                      </button>
+                      <label className="space-y-1 block">
+                        <span className="text-[11px] text-[#9b8eb3]">Yazı Tipi (\fn)</span>
+                        <select
+                          value={fnDraft}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setFnDraft(v);
+                            previewFnFs(v, fsDraft);
+                          }}
+                          className="w-full px-2 py-1.5 rounded bg-[#0e0a16] border border-[#32244e] text-white outline-none cursor-pointer"
+                        >
+                          {!systemFonts.includes(fnDraft) && !orderedFonts.rec.includes(fnDraft) && (
+                            <option value={fnDraft}>{fnDraft}</option>
+                          )}
+                          <optgroup label="Önerilen">
+                            {orderedFonts.rec.map((f) => (
+                              <option key={`r-${f}`} value={f}>{f}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Sistem Fontları">
+                            {orderedFonts.rest.map((f) => (
+                              <option key={`s-${f}`} value={f}>{f}</option>
+                            ))}
+                          </optgroup>
+                        </select>
+                      </label>
+
+                      <label className="space-y-1 block">
+                        <span className="text-[11px] text-[#9b8eb3]">Yazı Boyutu (\fs)</span>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="range"
+                            min={10}
+                            max={140}
+                            value={Number(fsDraft) || 48}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setFsDraft(v);
+                              previewFnFs(fnDraft, v);
+                            }}
+                            className="flex-1 accent-[#8b5cf6]"
+                          />
+                          <input
+                            type="number"
+                            min={6}
+                            max={300}
+                            value={fsDraft}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setFsDraft(v);
+                              previewFnFs(fnDraft, v);
+                            }}
+                            className="w-16 px-2 py-1 rounded bg-[#0e0a16] border border-[#32244e] text-white font-mono-code text-center outline-none"
+                          />
+                        </div>
+                      </label>
+
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <button
+                          onClick={() => applyFnFs(true, false)}
+                          className="flex-1 py-1.5 rounded bg-[#241b38] hover:bg-[#32254d] text-[#d8ccf0] text-[11px] cursor-pointer"
+                        >
+                          Sadece Font
+                        </button>
+                        <button
+                          onClick={() => applyFnFs(false, true)}
+                          className="flex-1 py-1.5 rounded bg-[#241b38] hover:bg-[#32254d] text-[#d8ccf0] text-[11px] cursor-pointer"
+                        >
+                          Sadece Boyut
+                        </button>
+                        <button
+                          onClick={() => applyFnFs(true, true)}
+                          className="flex-1 py-1.5 rounded bg-[#8b5cf6] hover:bg-[#7c3aed] text-white font-semibold text-[11px] cursor-pointer"
+                        >
+                          Uygula
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-[#8d7fa8] pt-0.5">
+                        <span>Sol videoda canlı önizlenir</span>
+                        <button
+                          onClick={resetFnFs}
+                          className="text-rose-300 hover:text-rose-200 underline cursor-pointer"
+                        >
+                          \fn / \fs Sıfırla
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between text-[10px] text-[#8d7fa8] pt-0.5">
-                      <span>Sol videoda canlı önizlenir</span>
-                      <button
-                        onClick={resetFnFs}
-                        className="text-rose-300 hover:text-rose-200 underline cursor-pointer"
-                      >
-                        \fn / \fs Sıfırla
-                      </button>
-                    </div>
-                  </div>
-                </>
-              )}
+                  </>,
+                  document.body
+                )}
             </div>
 
             {/* 4 Per-Line Color Overrides (1c, 2c, 3c, 4c — like Aegisub AB buttons!) */}
@@ -721,6 +724,14 @@ export const EditPanel: React.FC<EditPanelProps> = ({
               className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#1b142a] hover:bg-[#2a1f42] text-[#fbbf24] text-[11px] font-mono-code cursor-pointer"
             >
               <WrapText className="w-3 h-3" /> \N
+            </button>
+            <button
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => insertAroundSelection(',')}
+              title="İmlecin olduğu yere virgül (,) ekle"
+              className="inline-flex items-center justify-center px-2 py-1 rounded-md bg-[#1b142a] hover:bg-[#2a1f42] text-[#e9e0f8] text-xs font-mono-code font-bold cursor-pointer"
+            >
+              ,
             </button>
             <button
               onClick={onOpenAssTags}

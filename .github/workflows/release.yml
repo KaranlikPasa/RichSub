@@ -151,16 +151,16 @@ jobs:
       - name: Create / Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.4' }}
-          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.4' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.5' }}
+          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.5' }}
           body: |
-            ## RichSub v0.3.4 — TDK Redakte, ASS Kodlar Paneli, `fn` Düzeltmesi & RichPanel Zaman Kilidi
+            ## RichSub v0.3.5 — Otomatik Japonca Ses, Video Hatırlama, `fn` Portal Uygula & Hızlı Virgül
 
-            ### Yenilikler (`v0.3.4`)
-            - **ASS / Aegisub Kodları & Etiket Rehberi Paneli (`Kodlar`)**: `{\an8}`, `{\fad}`, `{\blur}`, `{\pos}`, `{\move}`, `{\t}`, `{\frz}`, `{\clip}`, `{\alpha}`, `\N`, `\h` gibi 37+ Aegisub/ASS etiketi, Türkçe açıklamaları, örnekleri, 3×3 hızlı konum tuş takımı (`\an1`–`\an9`) ve tek tıkla satıra ekleme/kopyalama.
-            - **Satıra Özel `fn` (Font & Boyut) Düzeltmesi**: `fn` penceresinin altındaki **Sadece Font / Sadece Boyut / Uygula / Sıfırla** butonlarının panel kenarından kesilmesi düzeltildi; artık her ekran boyutunda tam görünür ve sol videoda canlı önizlenir.
-            - **TDK Sözlük Tabanlı Redakte Motoru**: Uygulamaya gömülü 371.000+ köklü TDK / Türkçe sözlük (`çevrimdışı` anlık kontrol + `TDK Ara` ile canlı `sozluk.gov.tr` anlam sorgulama + 110+ TDK Yazım Kılavuzu kuralı + **`+ Sözlüğe Ekle`** + **`TDK Tara`**).
-            - **RichPanel Zaman Kilidi & Eşitleme**: RichPanel satırlarından herhangi birinin zamanı değiştiğinde tüm panel satırları (`Çevirmen`, `Redaktör`, `Encode`, çizgi, not) otomatik senkronize kalır — Encode artık diğerlerinden önce kaybolmaz. Mevcut uyumsuz dosyalar için tek tıkla **`Paneli Eşitle`** eklendi.
+            ### Yenilikler (`v0.3.5`)
+            - **Altyazı–Video Eşleşmesini Hatırlama**: Bir `.ass`/`.srt` dosyasıyla daha önce açtığın veya kaydettiğin videoyu RichSub otomatik hatırlar; o altyazıyı tekrar açtığında *"Yanında önceki videoyu da açayım mı?"* diye tek tıkla sorar.
+            - **Çift Sesli MKV'lerde Otomatik Japonca Ses + Ses İzi Seçici**: Çift sesli (İngilizce/Japonca) anime MKV'lerinde artık otomatik **Japonca (`JPN`)** ses seçilir. Video oynatma çubuğundaki **`Ses 1 / Ses 2`** menüsünden videoyu yeniden kodlamadan (~1 sn) anında seslendirme değiştirebilirsin.
+            - **`fn` (Font & Boyut) Portal Düzeltmesi**: `fn` penceresi artık `document.body` portalında açılır; **Sadece Font / Sadece Boyut / Uygula / Sıfırla** butonları hiçbir ekran boyutunda veya panel düzeninde kesilmez.
+            - **Hızlı Virgül (`,`) Tuşu**: Biçimlendirme çubuğuna (`\N` yanına) imleç konumuna tek tıkla virgül ekleyen **`,`** tuşu eklendi.
 
             ### İndirmeler
             - **Windows (Kurulum — FFmpeg Dahil)**: `RichSub-Setup-*.exe`

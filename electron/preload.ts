@@ -75,6 +75,8 @@ export interface MediaProbeInfo {
   fps: number;
   fpsString: string;
   videoCodec: string;
+  videoProfile?: string;
+  videoLevel?: number;
   pixFmt: string;
   audioCodec: string;
   hasAudio: boolean;

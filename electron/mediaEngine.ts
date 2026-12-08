@@ -66,6 +66,8 @@ export interface MediaProbeInfo {
   fps: number;
   fpsString: string;
   videoCodec: string;
+  videoProfile: string;
+  videoLevel: number;
   pixFmt: string;
   audioCodec: string;
   hasAudio: boolean;
@@ -221,6 +223,8 @@ export async function probeMedia(filePath: string): Promise<MediaProbeInfo> {
     fps: fpsInfo.fps,
     fpsString: fpsInfo.fpsString,
     videoCodec: videoStream?.codec_name || 'unknown',
+    videoProfile: String(videoStream?.profile || ''),
+    videoLevel: Number(videoStream?.level || 0),
     pixFmt: videoStream?.pix_fmt || 'yuv420p',
     audioCodec: preferredAudio?.codec || '',
     hasAudio: audioStreams.length > 0,
@@ -297,7 +301,11 @@ export async function prepareVideoForPlayback(
   const chosenAudio = probe.audioStreams[activeAudioIndex];
   const chosenAudioCodec = chosenAudio?.codec || probe.audioCodec;
 
-  const is8BitH264 = probe.videoCodec === 'h264' && (probe.pixFmt === 'yuv420p' || probe.pixFmt === 'yuvj420p');
+  const is8BitH264 =
+    probe.videoCodec === 'h264' &&
+    (probe.pixFmt === 'yuv420p' || probe.pixFmt === 'yuvj420p') &&
+    (!probe.videoLevel || probe.videoLevel <= 42) &&
+    !/10|4:2:2|4:4:4/i.test(probe.videoProfile || '');
   const isWebVideo = is8BitH264 || probe.videoCodec === 'vp9' || probe.videoCodec === 'vp8' || probe.videoCodec === 'av1';
   const isWebAudio = !probe.hasAudio || ['aac', 'mp3', 'opus', 'vorbis'].includes(chosenAudioCodec);
 
@@ -315,16 +323,16 @@ export async function prepareVideoForPlayback(
   const hash = createHash('sha1').update(`${probe.filePath}:${stat.size}:${stat.mtimeMs}`).digest('hex').slice(0, 16);
   const outDir = path.join(getCacheDir(), 'videos');
   mkdirSync(outDir, { recursive: true });
-  const outPath = path.join(outDir, `${hash}_a${activeAudioIndex}.mp4`);
+  const outPath = path.join(outDir, `${hash}_v2_a${activeAudioIndex}.mp4`);
 
   if (existsSync(outPath) && statSync(outPath).size > 1024) {
     onProgress?.(100, 'Önbellekten yüklendi');
     return { playablePath: outPath, activeAudioIndex };
   }
 
-  // Check if another audio-track proxy of this exact video already exists so we can swap audio in ~1s without re-encoding video!
+  // Check if another v2 audio-track proxy of this exact video already exists so we can swap audio in ~1s without re-encoding video!
   const existingVideoProxy = readdirSync(outDir)
-    .filter((f) => (f === `${hash}.mp4` || (f.startsWith(`${hash}_a`) && f.endsWith('.mp4'))) && !f.endsWith('.part.mp4'))
+    .filter((f) => f.startsWith(`${hash}_v2_a`) && f.endsWith('.mp4') && !f.endsWith('.part.mp4'))
     .map((f) => path.join(outDir, f))
     .find((p) => existsSync(p) && statSync(p).size > 1024);
 
@@ -372,14 +380,14 @@ export async function prepareVideoForPlayback(
       tmpPath,
     ];
   } else {
-    // 10-bit H.264 / HEVC BD releases -> fast 8-bit preview proxy
-    stageLabel = `10-bit / HEVC video hızlı önizleme proxy (${audioLabel})...`;
+    // 10-bit H.264 / High@L5.1 (16-ref BD) / HEVC releases -> fast 8-bit Level 4.1 preview proxy
+    stageLabel = `Hızlı önizleme proxy oluşturuluyor (${audioLabel})...`;
     args = [
       '-y', '-v', 'error', '-progress', 'pipe:1',
       '-i', probe.filePath,
       '-map', '0:v:0',
       ...(probe.hasAudio ? ['-map', `0:a:${activeAudioIndex}`] : []),
-      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-pix_fmt', 'yuv420p',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-level:v', '4.1',
       ...(probe.hasAudio ? ['-c:a', 'aac', '-b:a', '192k', '-ac', '2'] : []),
       '-movflags', '+faststart',
       tmpPath,

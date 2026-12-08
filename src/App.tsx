@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Film, Upload } from 'lucide-react';
+import { Film, Sparkles, Upload } from 'lucide-react';
 import type { MediaProbeInfo, SubtitleStreamInfo } from '../electron/preload';
 import { parseAss, parseLinesFromClipboard, serializeAss, serializeLinesForClipboard } from './core/assParser';
 import { parseSrtToAss, serializeAssToSrt } from './core/srtConverter';
@@ -41,6 +41,11 @@ export const App: React.FC = () => {
   const [findOpen, setFindOpen] = useState(false);
   const [assTagsOpen, setAssTagsOpen] = useState(false);
   const [richPanelOpen, setRichPanelOpen] = useState(false);
+  const [missingPanelPrompt, setMissingPanelPrompt] = useState<{
+    forceSaveAs: boolean;
+    preferredFormat: 'ass' | 'srt';
+  } | null>(null);
+  const richPanelReminderDismissedRef = useRef(false);
   const [discordRpcOpen, setDiscordRpcOpen] = useState(false);
   const [rpcState, setRpcState] = useState<{ enabled: boolean; connected: boolean }>({
     enabled: false,
@@ -215,6 +220,7 @@ export const App: React.FC = () => {
           loadReferenceLines(doc.events, file.fileName);
           setToast(`Referans yüklendi: ${file.fileName} (${doc.events.length} satır)`);
         } else {
+          richPanelReminderDismissedRef.current = false;
           loadDocument(doc, file.filePath, file.fileName);
           setToast(`Açıldı: ${file.fileName} (${doc.events.length} satır)`);
           refreshRecent();
@@ -245,9 +251,30 @@ export const App: React.FC = () => {
   );
 
   const handleSave = useCallback(
-    async (forceSaveAs = false, preferredFormat: 'ass' | 'srt' = 'ass'): Promise<boolean> => {
+    async (
+      forceSaveAs = false,
+      preferredFormat: 'ass' | 'srt' = 'ass',
+      skipRichPanelCheck = false
+    ): Promise<boolean> => {
       if (!window.richsub) return false;
       const state = useSubtitleStore.getState();
+
+      // Remind the user if they forgot to add RichPanel when saving an .ass episode script
+      const hasRichPanel = state.doc.events.some(
+        (e) => !e.isComment && (/^richpanel/i.test(e.actor) || e.style.toLowerCase() === 'richpanel')
+      );
+      const dialogueCount = state.doc.events.filter((e) => !e.isComment).length;
+      if (
+        !skipRichPanelCheck &&
+        preferredFormat === 'ass' &&
+        !richPanelReminderDismissedRef.current &&
+        dialogueCount >= 3 &&
+        !hasRichPanel
+      ) {
+        setMissingPanelPrompt({ forceSaveAs, preferredFormat });
+        return false;
+      }
+
       let targetPath = forceSaveAs ? null : state.filePath;
 
       if (!targetPath || !/\.(ass|ssa|srt)$/i.test(targetPath)) {
@@ -283,7 +310,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!window.richsub?.onRequestSaveAndClose) return;
     return window.richsub.onRequestSaveAndClose(async () => {
-      const saved = await handleSave(false, 'ass');
+      const saved = await handleSave(false, 'ass', true);
       if (saved) {
         window.richsub.confirmClose();
       }
@@ -304,6 +331,7 @@ export const App: React.FC = () => {
 
   const handleNewDocument = useCallback(async () => {
     if (!(await confirmDiscardIfDirty('Yeni dosya oluşturarak'))) return;
+    richPanelReminderDismissedRef.current = false;
     newDocument();
   }, [confirmDiscardIfDirty, newDocument]);
 
@@ -348,6 +376,7 @@ export const App: React.FC = () => {
           loadReferenceLines(doc.events, suggestedName);
           setToast(`MKV referans yüklendi (${doc.events.length} satır)`);
         } else {
+          richPanelReminderDismissedRef.current = false;
           loadDocument(doc, null, suggestedName);
           setToast(`MKV altyazısı açıldı (${doc.events.length} satır)`);
           if (alsoLoadVideo) {
@@ -752,6 +781,53 @@ export const App: React.FC = () => {
       {findOpen && <FindReplaceModal onClose={() => setFindOpen(false)} />}
       {assTagsOpen && <AssTagsModal onClose={() => setAssTagsOpen(false)} />}
       {richPanelOpen && <RichPanelModal onClose={() => setRichPanelOpen(false)} />}
+      {missingPanelPrompt && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-xl bg-[#161024] border border-[#4a3275] shadow-2xl overflow-hidden">
+            <div className="px-4 py-3 bg-gradient-to-r from-[#24163d] to-[#31173b] border-b border-[#3a2658] flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#f472b6]" />
+              <h2 className="text-sm font-semibold text-white">RichPanel Eklemeyi Unuttun mu?</h2>
+            </div>
+            <div className="p-4 text-xs text-[#d7cce8] leading-relaxed space-y-2">
+              <p>
+                Bu altyazı dosyasında henüz <strong className="text-white">RichPanel</strong> kredi paneli bulunmuyor.
+              </p>
+              <p className="text-[#9b8eb3]">
+                Kaydetmeden önce paneli eklemek ister misin, yoksa panel olmadan mı kaydedelim?
+              </p>
+            </div>
+            <div className="px-4 py-3 bg-[#120d1d] border-t border-[#261d38] flex items-center justify-end gap-2">
+              <button
+                onClick={() => setMissingPanelPrompt(null)}
+                className="px-3 py-1.5 rounded-md bg-[#1e172f] hover:bg-[#2a2042] text-[#c7bce0] text-xs cursor-pointer"
+              >
+                İptal
+              </button>
+              <button
+                onClick={() => {
+                  const pending = missingPanelPrompt;
+                  richPanelReminderDismissedRef.current = true;
+                  setMissingPanelPrompt(null);
+                  handleSave(pending.forceSaveAs, pending.preferredFormat, true);
+                }}
+                className="px-3 py-1.5 rounded-md bg-[#261c3d] hover:bg-[#342654] text-[#e9e0f8] text-xs cursor-pointer"
+              >
+                Panel Olmadan Kaydet
+              </button>
+              <button
+                onClick={() => {
+                  setMissingPanelPrompt(null);
+                  setRichPanelOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-gradient-to-r from-[#8b5cf6] to-[#ec4899] hover:opacity-95 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                RichPanel Ekle
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {discordRpcOpen && (
         <DiscordRpcModal
           onClose={() => setDiscordRpcOpen(false)}

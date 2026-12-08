@@ -471,6 +471,14 @@ export const VideoStage: React.FC<VideoStageProps> = ({ onOpenVideo, onSwitchAud
               playsInline
               onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}
+              onError={(e) => {
+                const err = e.currentTarget.error;
+                console.error('[VideoStage] HTMLVideoElement error:', err?.code, err?.message);
+                setIsPlaying(false);
+                useSubtitleStore
+                  .getState()
+                  .setToast(`Video oynatma hatası (kod ${err?.code ?? '?'}): Lütfen videoyu yeniden aç.`);
+              }}
               onSeeked={(e) => {
                 const tMs = Math.round(e.currentTarget.currentTime * 1000);
                 setCurrentTimeMs(tMs);

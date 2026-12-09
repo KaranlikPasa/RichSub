@@ -571,6 +571,31 @@ function registerIpc(): void {
     return null;
   });
 
+  const getSavedStylesPath = () => path.join(getRichSubDataDir(), 'saved-styles.json');
+
+  ipcMain.handle('app:getSavedStyles', () => {
+    try {
+      const p = getSavedStylesPath();
+      if (!existsSync(p)) return [];
+      const parsed = JSON.parse(readFileSync(p, 'utf8'));
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  ipcMain.handle('app:saveSavedStyles', (_evt, styles: unknown[]) => {
+    try {
+      if (!Array.isArray(styles)) return false;
+      const p = getSavedStylesPath();
+      mkdirSync(path.dirname(p), { recursive: true });
+      writeFileSync(p, JSON.stringify(styles, null, 2), 'utf8');
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
   ipcMain.handle('media:probe', async (_evt, filePath: string) => {
     return probeMedia(filePath);
   });

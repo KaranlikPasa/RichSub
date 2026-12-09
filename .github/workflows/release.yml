@@ -151,15 +151,14 @@ jobs:
       - name: Create / Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.6' }}
-          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.6' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.7' }}
+          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.7' }}
           body: |
-            ## RichSub v0.3.6 — RichPanel Unutma Hatırlatması & Blu-ray High@L5.1 Video Düzeltmesi
+            ## RichSub v0.3.7 — Kalıcı Kayıtlı Stillerim (Uygulama Stil Deposu)
 
-            ### Yenilikler (`v0.3.6`)
-            - **RichPanel Unutma Hatırlatması**: Bir `.ass` dosyasını kaydederken (`Ctrl+S` / Farklı Kaydet) içinde henüz **RichPanel** kredi paneli yoksa RichSub seni uyarır — tek tıkla **`RichPanel Ekle`** ile panel penceresini açabilir veya **`Panel Olmadan Kaydet`** diyebilirsin.
-            - **Blu-ray / Eski Fansub (`H.264 High@L5.1`) Siyah Ekran Düzeltmesi**: Coalgirls gibi eski Blu-ray `High@L5.1` (`level > 4.2`) MKV'ler artık otomatik olarak tarayıcı/GPU uyumlu hızlı `High@L4.1` önizleme proxy'sine çevrilir ve siyah ekranda takılmadan açılır.
-            - **Video Hata Bildirimi**: Olası video decode hatalarında alt çubukta net hata mesajı gösterilir.
+            ### Yenilikler (`v0.3.7`)
+            - **Kayıtlı Stillerim (Kalıcı Stil Deposu)**: **Yazı Stilleri** penceresinde `+ Yeni` ile oluşturduğun veya düzenlediğin herhangi bir stili alt bardaki **`Uygulamaya Kaydet`** butonuyla RichSub'a kalıcı olarak kaydedebilirsin.
+            - **Her Bölümde Hazır**: Kaydettiğin stiller hem sol stil listesinin altındaki **Kayıtlı Stillerim** bölümünde hem de üstteki **Kayıtlı** sekmesinde önizlemeli olarak her zaman görünür; tek tıkla yeni açtığın `.ass` dosyasına ekleyebilir veya `Default Yap` diyebilirsin.
 
             ### İndirmeler
             - **Windows (Kurulum — FFmpeg Dahil)**: `RichSub-Setup-*.exe`

@@ -121,6 +121,8 @@ const api = {
     ipcRenderer.invoke('app:rememberVideoLink', subtitlePath, videoPath),
   getRememberedVideoLink: (subtitlePath: string): Promise<string | null> =>
     ipcRenderer.invoke('app:getRememberedVideoLink', subtitlePath),
+  getSavedStyles: (): Promise<any[]> => ipcRenderer.invoke('app:getSavedStyles'),
+  saveSavedStyles: (styles: any[]): Promise<boolean> => ipcRenderer.invoke('app:saveSavedStyles', styles),
 
   probeMedia: (filePath: string): Promise<MediaProbeInfo> => ipcRenderer.invoke('media:probe', filePath),
   extractSubtitleTrack: (

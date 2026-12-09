@@ -14,6 +14,21 @@ export interface TdkLookupResult {
   meanings: Array<{ order: string; meaning: string; example?: string }>;
 }
 
+export interface TurengEntry {
+  category: string;
+  term: string;
+  pos: string;
+  translation: string;
+}
+
+export interface TurengLookupResult {
+  query: string;
+  summary?: string;
+  entries: TurengEntry[];
+  suggestions: string[];
+  error?: string;
+}
+
 interface NSpellInstance {
   correct(word: string): boolean;
   suggest(word: string): string[];
@@ -174,6 +189,38 @@ function stripAssTagsForDict(text: string): string {
   return text.replace(/\{[^}]*\}/g, '').replace(/\\h/g, ' ');
 }
 
+function decodeHtmlEntities(str: string): string {
+  return str
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripHtmlTags(str: string): string {
+  return decodeHtmlEntities(str.replace(/<[^>]+>/g, ' '));
+}
+
+async function electronFetch(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    // Prefer Electron's Chromium network stack (net.fetch) inside Electron main process
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const electron = require('electron') as { net?: { fetch?: typeof fetch } };
+    if (electron?.net?.fetch) {
+      return await electron.net.fetch(url, init);
+    }
+  } catch {
+    // Outside Electron (e.g. Node unit tests), fall back to global fetch
+  }
+  return fetch(url, init);
+}
+
 export class TurkishDictionaryService {
   private spell: NSpellInstance | null = null;
   private initPromise: Promise<boolean> | null = null;
@@ -181,6 +228,7 @@ export class TurkishDictionaryService {
   private userDictPath: string;
   private appRoot: string;
   private dictWordCount = 0;
+  private turengCache = new Map<string, TurengLookupResult>();
 
   constructor(appRoot: string, userDataDir: string) {
     this.appRoot = appRoot;
@@ -455,9 +503,8 @@ export class TurkishDictionaryService {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3500);
       try {
-        const res = await fetch(`https://sozluk.gov.tr/gts?ara=${encodeURIComponent(low)}`, {
+        const res = await electronFetch(`https://sozluk.gov.tr/gts?ara=${encodeURIComponent(low)}`, {
           headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) RichSub/0.3',
             Accept: 'application/json',
           },
           signal: controller.signal,
@@ -500,5 +547,117 @@ export class TurkishDictionaryService {
       onlineAvailable,
       meanings,
     };
+  }
+
+  async lookupTureng(rawQuery: string): Promise<TurengLookupResult> {
+    const query = rawQuery.trim();
+    if (!query) {
+      return { query: '', entries: [], suggestions: [] };
+    }
+
+    const cacheKey = query.toLowerCase();
+    const cached = this.turengCache.get(cacheKey);
+    if (cached) return cached;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+
+    try {
+      const url = `https://tureng.com/tr/turkce-ingilizce/${encodeURIComponent(query)}`;
+      const res = await electronFetch(url, {
+        headers: {
+          Accept: 'text/html,application/xhtml+xml',
+          'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7',
+        },
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        return {
+          query,
+          entries: [],
+          suggestions: [],
+          error: `Tureng yanıt vermedi (HTTP ${res.status}).`,
+        };
+      }
+
+      const html = await res.text();
+
+      // Optional JSON-LD DefinedTerm summary
+      let summary: string | undefined;
+      const ldMatch = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/i.exec(html);
+      if (ldMatch) {
+        try {
+          const ld = JSON.parse(ldMatch[1]);
+          if (typeof ld?.description === 'string' && ld.description.trim()) {
+            summary = decodeHtmlEntities(ld.description.trim());
+          }
+        } catch {
+          // ignore malformed ld+json
+        }
+      }
+
+      // Parse translation rows from Tureng result tables
+      const entries: TurengEntry[] = [];
+      const seen = new Set<string>();
+      const rowRx =
+        /<tr[^>]*class="[^"]*tureng-manual-stripe-(?:even|odd)[^"]*"[^>]*>([\s\S]*?)<\/tr>/gi;
+      let rowMatch: RegExpExecArray | null;
+
+      while ((rowMatch = rowRx.exec(html)) !== null) {
+        const rowHtml = rowMatch[1];
+        if (!rowHtml.includes('class="en tm"') && !rowHtml.includes('class="tr tm"')) continue;
+
+        const catMatch = /<td class="hidden-xs">([\s\S]*?)<\/td>/i.exec(rowHtml);
+        const tmMatch = /<td class="(?:en|tr) tm"[^>]*>([\s\S]*?)<\/td>/i.exec(rowHtml);
+        const tsMatch = /<td class="(?:en|tr) ts"[^>]*>([\s\S]*?)<\/td>/i.exec(rowHtml);
+        if (!tmMatch || !tsMatch) continue;
+
+        const category = catMatch ? stripHtmlTags(catMatch[1]) : 'Genel';
+        const posMatch = /<i>([\s\S]*?)<\/i>/i.exec(tmMatch[1]);
+        const pos = posMatch ? stripHtmlTags(posMatch[1]) : '';
+        const termRaw = tmMatch[1].replace(/<i>[\s\S]*?<\/i>/gi, '');
+        const term = stripHtmlTags(termRaw);
+        const translation = stripHtmlTags(tsMatch[1].replace(/<i>[\s\S]*?<\/i>/gi, ''));
+
+        if (!term || !translation) continue;
+        const dedupeKey = `${category.toLowerCase()}|${term.toLowerCase()}|${translation.toLowerCase()}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+
+        entries.push({ category, term, pos, translation });
+        if (entries.length >= 30) break;
+      }
+
+      // Parse "Did you mean" suggestions if no direct entries found
+      const suggestions: string[] = [];
+      if (entries.length === 0) {
+        const sugSection = /<ul class="suggestion-list">([\s\S]*?)<\/ul>/i.exec(html);
+        if (sugSection) {
+          const linkRx = /<a[^>]*>([\s\S]*?)<\/a>/gi;
+          let lm: RegExpExecArray | null;
+          while ((lm = linkRx.exec(sugSection[1])) !== null) {
+            const s = stripHtmlTags(lm[1]);
+            if (s && !suggestions.includes(s)) suggestions.push(s);
+            if (suggestions.length >= 10) break;
+          }
+        }
+      }
+
+      const result: TurengLookupResult = { query, summary, entries, suggestions };
+      if (entries.length > 0 || suggestions.length > 0) {
+        if (this.turengCache.size > 200) {
+          const firstKey = this.turengCache.keys().next().value;
+          if (firstKey) this.turengCache.delete(firstKey);
+        }
+        this.turengCache.set(cacheKey, result);
+      }
+      return result;
+    } catch (err) {
+      const msg = (err as Error).name === 'AbortError' ? 'Tureng zaman aşımına uğradı.' : 'Tureng bağlantısı kurulamadı.';
+      return { query, entries: [], suggestions: [], error: msg };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }

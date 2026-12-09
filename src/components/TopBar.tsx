@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   AppWindow,
+  BookA,
   ChevronDown,
   Clock,
   Code2,
@@ -36,6 +37,7 @@ interface TopBarProps {
   onOpenStyles: () => void;
   onOpenFindReplace: () => void;
   onOpenAssTags: () => void;
+  onOpenTureng: () => void;
   onOpenRichPanel: () => void;
   onOpenDiscordRpc: () => void;
 }
@@ -56,6 +58,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenStyles,
   onOpenFindReplace,
   onOpenAssTags,
+  onOpenTureng,
   onOpenRichPanel,
   onOpenDiscordRpc,
 }) => {
@@ -292,6 +295,15 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <Code2 className="w-3.5 h-3.5 text-[#f472b6]" />
           Kodlar
+        </button>
+
+        <button
+          onClick={onOpenTureng}
+          title="Tureng İngilizce–Türkçe Sözlük"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#1b142a] hover:bg-[#271d3d] text-[#e9e0f8] text-xs font-medium transition cursor-pointer"
+        >
+          <BookA className="w-3.5 h-3.5 text-[#38bdf8]" />
+          Tureng
         </button>
 
         <button

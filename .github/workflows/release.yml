@@ -151,14 +151,14 @@ jobs:
       - name: Create / Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.7' }}
-          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.7' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.8' }}
+          name: RichSub ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v0.3.8' }}
           body: |
-            ## RichSub v0.3.7 — Kalıcı Kayıtlı Stillerim (Uygulama Stil Deposu)
+            ## RichSub v0.3.8 — Tureng Sözlük (EN ↔ TR) & Kalıcı Kayıtlı Stillerim
 
-            ### Yenilikler (`v0.3.7`)
-            - **Kayıtlı Stillerim (Kalıcı Stil Deposu)**: **Yazı Stilleri** penceresinde `+ Yeni` ile oluşturduğun veya düzenlediğin herhangi bir stili alt bardaki **`Uygulamaya Kaydet`** butonuyla RichSub'a kalıcı olarak kaydedebilirsin.
-            - **Her Bölümde Hazır**: Kaydettiğin stiller hem sol stil listesinin altındaki **Kayıtlı Stillerim** bölümünde hem de üstteki **Kayıtlı** sekmesinde önizlemeli olarak her zaman görünür; tek tıkla yeni açtığın `.ass` dosyasına ekleyebilir veya `Default Yap` diyebilirsin.
+            ### Yenilikler (`v0.3.8`)
+            - **Tureng Sözlük (EN ↔ TR)**: Üst çubuktaki ve Redakte barındaki **`Tureng`** butonuyla uygulamadan çıkmadan İngilizce–Türkçe / Türkçe–İngilizce kelime ve deyim arayabilirsin (kategoriler, sözcük türleri, özet açıklama, tek tıkla kopyala veya **`+`** ile aktif satıra ekle; metinde seçili kelime varsa otomatik arar).
+            - **Kayıtlı Stillerim (Kalıcı Stil Deposu)**: **Yazı Stilleri** penceresinde oluşturduğun veya düzenlediğin stilleri **`Uygulamaya Kaydet`** ile RichSub'a kalıcı kaydedip tüm bölümlerde tek tıkla kullanabilirsin.
 
             ### İndirmeler
             - **Windows (Kurulum — FFmpeg Dahil)**: `RichSub-Setup-*.exe`

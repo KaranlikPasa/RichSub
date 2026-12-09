@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   AlignCenter,
   Bold,
+  BookA,
   BookOpen,
   CheckCircle2,
   Code2,
@@ -51,6 +52,7 @@ interface EditPanelProps {
   onOpenStyleManager: () => void;
   onOpenReference: () => void;
   onOpenAssTags: () => void;
+  onOpenTureng: (initialQuery?: string) => void;
 }
 
 const TOKEN_CLASSES: Record<string, string> = {
@@ -68,6 +70,7 @@ export const EditPanel: React.FC<EditPanelProps> = ({
   onOpenStyleManager,
   onOpenReference,
   onOpenAssTags,
+  onOpenTureng,
 }) => {
   const doc = useSubtitleStore((s) => s.doc);
   const activeIndex = useSubtitleStore((s) => s.activeIndex);
@@ -817,6 +820,20 @@ export const EditPanel: React.FC<EditPanelProps> = ({
                   }`}
                 >
                   <BookOpen className="w-3 h-3" /> TDK Ara
+                </button>
+                <button
+                  onClick={() => {
+                    const el = textareaRef.current;
+                    const sel =
+                      el && el.selectionEnd > el.selectionStart
+                        ? line.text.slice(el.selectionStart, el.selectionEnd).trim()
+                        : '';
+                    onOpenTureng(sel);
+                  }}
+                  title="Tureng İngilizce–Türkçe Sözlükte ara (metinde seçili kelime varsa otomatik arar)"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#241a38] hover:bg-[#0ea5e9]/30 text-[#7dd3fc] transition cursor-pointer"
+                >
+                  <BookA className="w-3 h-3" /> Tureng
                 </button>
                 <button
                   onClick={onOpenReference}

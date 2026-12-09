@@ -15,6 +15,7 @@ import { MkvTrackModal } from './components/modals/MkvTrackModal';
 import { RichPanelModal } from './components/modals/RichPanelModal';
 import { ShiftTimesModal } from './components/modals/ShiftTimesModal';
 import { StyleManagerModal } from './components/modals/StyleManagerModal';
+import { TurengModal } from './components/modals/TurengModal';
 import { useSubtitleStore } from './store/useSubtitleStore';
 
 export const App: React.FC = () => {
@@ -40,6 +41,7 @@ export const App: React.FC = () => {
   const [styleOpen, setStyleOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [assTagsOpen, setAssTagsOpen] = useState(false);
+  const [turengModal, setTurengModal] = useState<{ open: boolean; query: string }>({ open: false, query: '' });
   const [richPanelOpen, setRichPanelOpen] = useState(false);
   const [missingPanelPrompt, setMissingPanelPrompt] = useState<{
     forceSaveAs: boolean;
@@ -672,6 +674,7 @@ export const App: React.FC = () => {
         onOpenStyles={() => setStyleOpen(true)}
         onOpenFindReplace={() => setFindOpen(true)}
         onOpenAssTags={() => setAssTagsOpen(true)}
+        onOpenTureng={() => setTurengModal({ open: true, query: '' })}
         onOpenRichPanel={() => setRichPanelOpen(true)}
         onOpenDiscordRpc={() => setDiscordRpcOpen(true)}
       />
@@ -728,6 +731,7 @@ export const App: React.FC = () => {
               onOpenStyleManager={() => setStyleOpen(true)}
               onOpenReference={handleOpenReferenceDialog}
               onOpenAssTags={() => setAssTagsOpen(true)}
+              onOpenTureng={(q) => setTurengModal({ open: true, query: q || '' })}
             />
           </div>
         </div>
@@ -780,6 +784,12 @@ export const App: React.FC = () => {
       {styleOpen && <StyleManagerModal onClose={() => setStyleOpen(false)} />}
       {findOpen && <FindReplaceModal onClose={() => setFindOpen(false)} />}
       {assTagsOpen && <AssTagsModal onClose={() => setAssTagsOpen(false)} />}
+      {turengModal.open && (
+        <TurengModal
+          initialQuery={turengModal.query}
+          onClose={() => setTurengModal({ open: false, query: '' })}
+        />
+      )}
       {richPanelOpen && <RichPanelModal onClose={() => setRichPanelOpen(false)} />}
       {missingPanelPrompt && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">

@@ -67,6 +67,21 @@ export interface TdkLookupResult {
   meanings: Array<{ order: string; meaning: string; example?: string }>;
 }
 
+export interface TurengEntry {
+  category: string;
+  term: string;
+  pos: string;
+  translation: string;
+}
+
+export interface TurengLookupResult {
+  query: string;
+  summary?: string;
+  entries: TurengEntry[];
+  suggestions: string[];
+  error?: string;
+}
+
 export interface MediaProbeInfo {
   filePath: string;
   durationMs: number;
@@ -190,6 +205,8 @@ const api = {
     ipcRenderer.invoke('dict:addWord', word),
   dictLookupTdk: (word: string): Promise<TdkLookupResult> =>
     ipcRenderer.invoke('dict:lookupTdk', word),
+  dictLookupTureng: (query: string): Promise<TurengLookupResult> =>
+    ipcRenderer.invoke('dict:lookupTureng', query),
 };
 
 contextBridge.exposeInMainWorld('richsub', api);

@@ -727,6 +727,13 @@ function registerIpc(): void {
     }
     return turkishDict.lookupTdk(word);
   });
+
+  ipcMain.handle('dict:lookupTureng', async (_evt, query: string) => {
+    if (!turkishDict) {
+      return { query, entries: [], suggestions: [], error: 'Sözlük servisi hazır değil.' };
+    }
+    return turkishDict.lookupTureng(query);
+  });
 }
 
 app.whenReady().then(async () => {
